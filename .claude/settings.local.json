@@ -20,7 +20,14 @@
       "Bash(npx vercel *)",
       "Bash(grep *)",
       "Bash(echo \"Dev server starting with PID $!\")",
-      "Bash(curl -s -o /dev/null -w \"%{http_code}\" http://localhost:3000)"
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\" http://localhost:3000)",
+      "Bash(npx vite *)",
+      "Bash(curl -s http://localhost:5173/)",
+      "Bash(node -e \"const l = require\\('./node_modules/lucide-react'\\); console.log\\('Boxes:', typeof l.Boxes\\)\")",
+      "Bash(ls -la .env*)",
+      "Bash(head -5 .env)",
+      "Bash(curl -s http://localhost:8081/)",
+      "Bash(curl *)"
     ]
   }
 }

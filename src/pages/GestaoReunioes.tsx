@@ -16,6 +16,7 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
   const [data, setData] = useState(() => new Date().toISOString().split('T')[0]);
   const [assuntos, setAssuntos] = useState<{ texto: string; ok: boolean }[]>([{ texto: '', ok: false }]);
   const [criando, setCriando] = useState(false);
+  const [editandoId, setEditandoId] = useState<string | null>(null);
   const [expandId, setExpandId] = useState<string | null>(null);
   const [presencas, setPresencas] = useState<Record<string, Presenca[]>>({});
   const [loadingPres, setLoadingPres] = useState(false);
@@ -29,29 +30,50 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
   };
   useEffect(() => { fetchReunioes(); }, []);
 
-  const criar = async () => {
+  const limparForm = () => {
+    setEditandoId(null);
+    setTitulo('');
+    setAssuntos([{ texto: '', ok: false }]);
+    setData(new Date().toISOString().split('T')[0]);
+  };
+
+  const salvarReuniao = async (abrir: boolean) => {
     if (!titulo.trim()) { toast({ title: 'Informe o título', variant: 'destructive' }); return; }
     setCriando(true);
-    const { error } = await (supabase as any).from('reunioes').insert({
+    const dados: any = {
       titulo: titulo.trim(),
+      data,
       pauta: assuntos
         .filter((a) => a.texto.trim())
         .map((a) => (a.ok ? '✔ ' : '') + a.texto.trim())
         .join('\n') || null,
-      data, status: 'aberta', criado_por: perfilNome,
-    });
+    };
+    const { error } = editandoId
+      ? await (supabase as any).from('reunioes').update({ ...dados, ...(abrir ? { status: 'aberta' } : {}) }).eq('id', editandoId)
+      : await (supabase as any).from('reunioes').insert({ ...dados, status: abrir ? 'aberta' : 'rascunho', criado_por: perfilNome });
     setCriando(false);
-    if (error) { toast({ title: 'Erro ao criar', description: error.message, variant: 'destructive' }); return; }
-    toast({ title: 'Reunião criada e aberta para assinatura!' });
-    setTitulo(''); setAssuntos([{ texto: '', ok: false }]); setData(new Date().toISOString().split('T')[0]);
+    if (error) { toast({ title: 'Erro ao salvar', description: error.message, variant: 'destructive' }); return; }
+    toast({ title: abrir ? 'Reunião aberta para assinatura!' : 'Rascunho salvo' });
+    limparForm();
     fetchReunioes();
+  };
+
+  const editar = (r: Reuniao) => {
+    setEditandoId(r.id);
+    setTitulo(r.titulo);
+    setData(r.data);
+    const linhas = (r.pauta ?? '').split('\n').map((s) => s.trim()).filter(Boolean);
+    setAssuntos(linhas.length
+      ? linhas.map((l) => (l.startsWith('✔ ') ? { texto: l.slice(2), ok: true } : { texto: l, ok: false }))
+      : [{ texto: '', ok: false }]);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const toggleStatus = async (r: Reuniao) => {
     const novo = r.status === 'aberta' ? 'fechada' : 'aberta';
     const { error } = await (supabase as any).from('reunioes').update({ status: novo }).eq('id', r.id);
     if (error) { toast({ title: 'Erro', description: error.message, variant: 'destructive' }); return; }
-    toast({ title: novo === 'aberta' ? 'Reunião reaberta' : 'Reunião fechada' });
+    toast({ title: novo === 'aberta' ? (r.status === 'rascunho' ? 'Reunião aberta para assinatura!' : 'Reunião reaberta') : 'Reunião fechada' });
     setReunioes((prev) => prev.map((x) => x.id === r.id ? { ...x, status: novo } : x));
   };
 
@@ -125,7 +147,7 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
       <h1 className="text-xl font-bold flex items-center gap-2"><CalendarDays className="h-5 w-5 text-primary" /> Reuniões</h1>
 
       <div className="rounded-xl border p-4 space-y-3">
-        <p className="font-semibold">Nova reunião</p>
+        <p className="font-semibold">{editandoId ? 'Editar rascunho' : 'Nova reunião'}</p>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="sm:col-span-2 space-y-1.5">
             <Label>Título *</Label>
@@ -176,10 +198,19 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
             <Plus className="h-4 w-4 mr-1" /> Adicionar assunto
           </Button>
         </div>
-        <Button onClick={criar} disabled={criando}>
-          {criando ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Plus className="h-4 w-4 mr-2" />}
-          Criar e abrir para assinatura
-        </Button>
+        <div className="flex gap-2 flex-wrap">
+          <Button variant="outline" onClick={() => salvarReuniao(false)} disabled={criando}>
+            {criando ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Plus className="h-4 w-4 mr-2" />}
+            Salvar rascunho
+          </Button>
+          <Button onClick={() => salvarReuniao(true)} disabled={criando}>
+            <Unlock className="h-4 w-4 mr-2" />
+            {editandoId ? 'Salvar e abrir para assinatura' : 'Criar e abrir para assinatura'}
+          </Button>
+          {editandoId && (
+            <Button variant="ghost" onClick={limparForm} disabled={criando}>Cancelar edição</Button>
+          )}
+        </div>
       </div>
 
       <div className="space-y-2">
@@ -193,14 +224,24 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
                 <button onClick={() => abrir(r)} className="flex-1 min-w-0 text-left">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-semibold">{r.titulo}</span>
-                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${aberta ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-600'}`}>
-                      {aberta ? 'ABERTA' : 'FECHADA'}
+                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                      aberta ? 'bg-green-100 text-green-700'
+                      : r.status === 'rascunho' ? 'bg-amber-100 text-amber-800'
+                      : 'bg-gray-200 text-gray-600'}`}>
+                      {aberta ? 'ABERTA' : r.status === 'rascunho' ? 'RASCUNHO' : 'FECHADA'}
                     </span>
                   </div>
                   <p className="text-xs text-muted-foreground">{new Date(r.data + 'T12:00:00').toLocaleDateString('pt-BR')}</p>
                 </button>
+                {r.status === 'rascunho' && (
+                  <Button size="sm" variant="ghost" onClick={() => editar(r)}>Editar</Button>
+                )}
                 <Button size="sm" variant="outline" onClick={() => toggleStatus(r)}>
-                  {aberta ? <><Lock className="h-3.5 w-3.5 mr-1" /> Fechar</> : <><Unlock className="h-3.5 w-3.5 mr-1" /> Reabrir</>}
+                  {aberta
+                    ? <><Lock className="h-3.5 w-3.5 mr-1" /> Fechar</>
+                    : r.status === 'rascunho'
+                    ? <><Unlock className="h-3.5 w-3.5 mr-1" /> Abrir p/ assinatura</>
+                    : <><Unlock className="h-3.5 w-3.5 mr-1" /> Reabrir</>}
                 </Button>
                 <Button size="sm" variant="ghost" className="text-muted-foreground hover:text-foreground" onClick={() => abrir(r)}>
                   <ChevronDown className={`h-4 w-4 transition-transform ${expandId === r.id ? 'rotate-180' : ''}`} />

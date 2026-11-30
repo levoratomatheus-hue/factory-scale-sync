@@ -861,8 +861,18 @@ export default function PainelProgramacao() {
       regsPorOrdem[r.ordem_id].push(r);
     });
 
+    // OP concluída (ou aguardando liberação) só aparece nos dias em que foi PRODUZIDA,
+    // ou seja, nos dias em que tem registro, e não no dia em que foi liberada.
+    const visiveis = deduped.filter((o: any) => {
+      if (o.status !== "concluido" && o.status !== "aguardando_liberacao") return true;
+      const diasComRegistro = new Set((regsPorOrdem[o.id] ?? []).map((r: any) => r.data));
+      if (diasComRegistro.size === 0) return true; // concluída direto, sem registros: fica pela data programada
+      if (o.motivo_reprovacao && o.data_reprovacao === dataSel) return true; // reprovada contando volume nesse dia
+      return diasComRegistro.has(dataSel);
+    });
+
     setRegistrosDoDia(regsPorOrdem);
-    setOrdens(deduped);
+    setOrdens(visiveis);
     setLoading(false);
   }, []);
 

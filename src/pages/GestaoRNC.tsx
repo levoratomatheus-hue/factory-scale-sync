@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Loader2, Plus, FileText, Trash2, Save, ArrowLeft, Search, X, ClipboardList } from 'lucide-react';
+import { Loader2, Plus, FileText, Trash2, Save, ArrowLeft, Search, X, ClipboardList, ImagePlus } from 'lucide-react';
 
 type Teste = { ensaio: string; equipamento: string; especificacao: string; obtido: string; resultado: string };
 type Acao = { tipo: string; acao: string; responsavel: string; prazo: string; status: string };
@@ -18,6 +18,7 @@ type Rnc = {
   simulavel: string; simulacao_resultado: string;
   testes: Teste[]; causa_raiz: string; parecer: string; parecer_justificativa: string;
   acoes: Acao[]; elaborado_por: string; aprovado_por: string;
+  anexos: { path: string; nome: string }[];
 };
 type RncLista = { id: string; numero: string; data: string; cliente: string; produto: string | null; lote: string | null; parecer: string | null; origem: string | null };
 
@@ -51,7 +52,7 @@ function novaRnc(perfilNome: string): Rnc {
     testes: [testeVazio(), testeVazio(), testeVazio()],
     causa_raiz: '', parecer: '', parecer_justificativa: '',
     acoes: TIPOS_ACAO.map((t) => ({ tipo: t, acao: '', responsavel: '', prazo: '', status: 'Não iniciada' })),
-    elaborado_por: perfilNome, aprovado_por: '',
+    elaborado_por: perfilNome, aprovado_por: '', anexos: [],
   };
 }
 
@@ -69,6 +70,7 @@ function doBanco(r: any): Rnc {
     causa_raiz: r.causa_raiz ?? '', parecer: r.parecer ?? '', parecer_justificativa: r.parecer_justificativa ?? '',
     acoes: Array.isArray(r.acoes) ? r.acoes : [],
     elaborado_por: r.elaborado_por ?? '', aprovado_por: r.aprovado_por ?? '',
+    anexos: Array.isArray(r.anexos) ? r.anexos : [],
   };
 }
 
@@ -80,6 +82,52 @@ function Secao({ titulo, children }: { titulo: string; children: ReactNode }) {
       {children}
     </div>
   );
+}
+
+// Reduz a foto (lado maior 1600 px) e comprime em JPEG antes de enviar
+async function comprimirImagem(file: File, max = 1600, qualidade = 0.72): Promise<Blob> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((res, rej) => {
+      const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url;
+    });
+    const esc = Math.min(1, max / Math.max(img.width, img.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.width * esc); c.height = Math.round(img.height * esc);
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    return await new Promise<Blob>((res, rej) =>
+      c.toBlob((b) => (b ? res(b) : rej(new Error('Falha ao comprimir a imagem'))), 'image/jpeg', qualidade));
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+const blobParaDataUrl = (b: Blob) => new Promise<string>((res, rej) => {
+  const r = new FileReader(); r.onload = () => res(r.result as string); r.onerror = rej; r.readAsDataURL(b);
+});
+
+const tamanhoImagem = (src: string) => new Promise<{ w: number; h: number }>((res, rej) => {
+  const i = new Image(); i.onload = () => res({ w: i.width, h: i.height }); i.onerror = rej; i.src = src;
+});
+
+// A fonte padrão do PDF só tem os caracteres latinos comuns.
+// Converte os símbolos que ela não tem para evitar linhas espaçadas e quebradas.
+function pdfTexto(s: string): string {
+  return (s ?? '')
+    .replace(/Δ/g, 'Delta ')
+    .replace(/≤/g, '<=')
+    .replace(/≥/g, '>=')
+    .replace(/±/g, '+/-')
+    .replace(/[–—]/g, '-')
+    .replace(/[""„]/g, '"')
+    .replace(/[''‚]/g, "'")
+    .replace(/…/g, '...')
+    .replace(/[•●▪]/g, '-')
+    .replace(/✔|✓/g, '')
+    .replace(/\u00A0/g, ' ')
+    .replace(/[^\x00-\xFF\n]/g, ''); // remove o que sobrar fora da fonte
 }
 
 async function gerarPdfRnc(f: Rnc) {
@@ -111,10 +159,10 @@ async function gerarPdfRnc(f: Rnc) {
   const campo = (label: string, valor: string) => {
     if (!tem(valor)) return;
     doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
-    const linhas = doc.splitTextToSize(valor, W);
+    const linhas = doc.splitTextToSize(pdfTexto(valor), W);
     garantir(5 + linhas.length * 5);
     doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(90, 100, 115);
-    doc.text(label, M, y); y += 4.5;
+    doc.text(pdfTexto(label), M, y); y += 4.5;
     doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(0, 0, 0);
     doc.text(linhas, M, y); y += linhas.length * 4.8 + 3;
   };
@@ -126,8 +174,8 @@ async function gerarPdfRnc(f: Rnc) {
     if (!cols.length) return;
     autoTable(doc, {
       startY: y,
-      head: [cols.map((c) => head[c])],
-      body: body.map((r) => cols.map((c) => r[c] ?? '')),
+      head: [cols.map((c) => pdfTexto(head[c]))],
+      body: body.map((r) => cols.map((c) => pdfTexto(r[c] ?? ''))),
       theme: 'grid',
       margin: { left: M, right: M },
       styles: { fontSize: 9, cellPadding: 2, valign: 'top' },
@@ -203,6 +251,30 @@ async function gerarPdfRnc(f: Rnc) {
     }
   }
 
+  // Anexos: cada foto ocupa a largura da página, começando numa página nova
+  if (f.anexos?.length) {
+    doc.addPage(); y = 18;
+    titulo('Anexos');
+    for (let i = 0; i < f.anexos.length; i++) {
+      try {
+        const { data: blob, error } = await supabase.storage.from('rnc-anexos').download(f.anexos[i].path);
+        if (error || !blob) throw error;
+        const src = await blobParaDataUrl(blob);
+        const { w, h } = await tamanhoImagem(src);
+        const esc = Math.min(W / w, 230 / h);
+        const iw = w * esc, ih = h * esc;
+        garantir(ih + 10);
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(90, 100, 115);
+        doc.text(`Anexo ${i + 1}`, M, y); y += 3;
+        doc.addImage(src, 'JPEG', M + (W - iw) / 2, y, iw, ih);
+        doc.setTextColor(0, 0, 0);
+        y += ih + 8;
+      } catch {
+        // se uma foto falhar ao baixar, segue com as outras
+      }
+    }
+  }
+
   // Assinaturas: só de quem tem nome preenchido
   const assinaturas = [['Elaborado por', f.elaborado_por], ['Aprovado por', f.aprovado_por]].filter(([, n]) => tem(n));
   if (assinaturas.length) {
@@ -231,6 +303,23 @@ export default function GestaoRNC({ perfilNome }: { perfilNome: string }) {
   const [form, setForm] = useState<Rnc | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [gerando, setGerando] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [thumbs, setThumbs] = useState<Record<string, string>>({});
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  // Gera links temporários para mostrar as miniaturas
+  useEffect(() => {
+    const paths = (form?.anexos ?? []).map((a) => a.path).filter((p) => !thumbs[p]);
+    if (!paths.length) return;
+    supabase.storage.from('rnc-anexos').createSignedUrls(paths, 3600).then(({ data }) => {
+      if (!data) return;
+      setThumbs((prev) => {
+        const n = { ...prev };
+        data.forEach((d) => { if (d.signedUrl && d.path) n[d.path] = d.signedUrl; });
+        return n;
+      });
+    });
+  }, [form?.anexos]);
 
   const [loteBusca, setLoteBusca] = useState('');
   const [loteSug, setLoteSug] = useState<{ id: string; lote: string; produto: string }[]>([]);
@@ -322,9 +411,47 @@ export default function GestaoRNC({ perfilNome }: { perfilNome: string }) {
     setGerando(false);
   };
 
+  const enviarAnexos = async (files: FileList) => {
+    if (!form?.id) return;
+    setEnviando(true);
+    const novos: { path: string; nome: string }[] = [];
+    for (const file of Array.from(files)) {
+      if (!file.type.startsWith('image/')) {
+        toast({ title: `"${file.name}" não é imagem`, description: 'Anexe uma foto ou print do laudo.', variant: 'destructive' });
+        continue;
+      }
+      try {
+        const blob = await comprimirImagem(file);
+        const path = `${form.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+        const { error } = await supabase.storage.from('rnc-anexos').upload(path, blob, { contentType: 'image/jpeg' });
+        if (error) throw error;
+        novos.push({ path, nome: file.name });
+      } catch (e: any) {
+        toast({ title: `Erro ao enviar "${file.name}"`, description: e?.message, variant: 'destructive' });
+      }
+    }
+    if (novos.length) {
+      const anexos = [...form.anexos, ...novos];
+      const { error } = await (supabase as any).from('rnc').update({ anexos }).eq('id', form.id);
+      if (error) toast({ title: 'Erro ao gravar anexos', description: error.message, variant: 'destructive' });
+      else { setForm((f) => (f ? { ...f, anexos } : f)); toast({ title: `${novos.length} foto(s) anexada(s)` }); }
+    }
+    setEnviando(false);
+  };
+
+  const removerAnexo = async (path: string) => {
+    if (!form?.id || !window.confirm('Remover esta foto?')) return;
+    await supabase.storage.from('rnc-anexos').remove([path]);
+    const anexos = form.anexos.filter((a) => a.path !== path);
+    const { error } = await (supabase as any).from('rnc').update({ anexos }).eq('id', form.id);
+    if (error) { toast({ title: 'Erro ao remover', description: error.message, variant: 'destructive' }); return; }
+    setForm((f) => (f ? { ...f, anexos } : f));
+  };
+
   const excluir = async () => {
     if (!form?.id) { setForm(null); return; }
     if (!window.confirm(`Excluir a RNC ${form.numero}?`)) return;
+    if (form.anexos.length) await supabase.storage.from('rnc-anexos').remove(form.anexos.map((a) => a.path));
     const { error } = await (supabase as any).from('rnc').delete().eq('id', form.id);
     if (error) { toast({ title: 'Erro ao excluir', description: error.message, variant: 'destructive' }); return; }
     toast({ title: 'RNC excluída' });
@@ -589,6 +716,42 @@ export default function GestaoRNC({ perfilNome }: { perfilNome: string }) {
           <div className="space-y-1.5"><Label>Elaborado por</Label><Input value={form.elaborado_por} onChange={(e) => set('elaborado_por', e.target.value)} /></div>
           <div className="space-y-1.5"><Label>Aprovado por</Label><Input value={form.aprovado_por} onChange={(e) => set('aprovado_por', e.target.value)} /></div>
         </div>
+      </Secao>
+
+      <Secao titulo="Anexos (fotos de laudos)">
+        {!form.id ? (
+          <p className="text-sm text-muted-foreground">Salve a RNC para poder anexar fotos.</p>
+        ) : (
+          <>
+            <div className="flex items-center gap-3 flex-wrap">
+              <input ref={fileRef} type="file" accept="image/*" multiple className="hidden"
+                onChange={(e) => { if (e.target.files?.length) enviarAnexos(e.target.files); e.target.value = ''; }} />
+              <Button type="button" variant="outline" onClick={() => fileRef.current?.click()} disabled={enviando}>
+                {enviando ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <ImagePlus className="h-4 w-4 mr-1" />}
+                Adicionar foto
+              </Button>
+              <span className="text-xs text-muted-foreground">As fotos são reduzidas antes de enviar e saem no fim do PDF.</span>
+            </div>
+            {form.anexos.length > 0 && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {form.anexos.map((a, i) => (
+                  <div key={a.path} className="rounded-md border overflow-hidden bg-muted">
+                    {thumbs[a.path]
+                      ? <img src={thumbs[a.path]} alt={a.nome} className="h-32 w-full object-cover" />
+                      : <div className="h-32 flex items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>}
+                    <div className="flex items-center justify-between px-2 py-1 text-xs bg-card">
+                      <span className="truncate">Anexo {i + 1}</span>
+                      <button type="button" title="Remover foto" onClick={() => removerAnexo(a.path)}
+                        className="text-muted-foreground hover:text-destructive">
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
       </Secao>
 
       <div className="flex justify-end">
