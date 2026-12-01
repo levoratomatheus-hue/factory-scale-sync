@@ -798,7 +798,11 @@ export default function EstoqueMP({ perfilNome, papel }: Props) {
                 </tr>
               ) : (
                 pagina.map((item) => (
-                  <tr key={item.id} className="border-t hover:bg-muted/30 transition-colors">
+                  <tr key={item.id} className={`border-t transition-colors ${
+                    situacao(item) === 'negativo' ? 'bg-red-100 dark:bg-red-950/40 hover:bg-red-200 dark:hover:bg-red-950/60' :
+                    situacao(item) === 'abaixo'   ? 'bg-red-50 dark:bg-red-950/20 hover:bg-red-100 dark:hover:bg-red-950/40' :
+                    'hover:bg-muted/30'
+                  }`}>
                     <td className="px-3 py-2 font-medium">{item.materia_prima}</td>
                     <td className="px-3 py-2 font-mono text-muted-foreground">{item.cod_tid}</td>
                     <td className={`px-3 py-2 text-right font-semibold tabular-nums ${item.saldo_kg < 0 ? 'text-red-600 dark:text-red-400' : ''}`}>
