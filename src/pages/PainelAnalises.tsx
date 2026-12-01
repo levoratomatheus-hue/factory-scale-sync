@@ -364,12 +364,12 @@ export default function PainelAnalises() {
   // registros_diarios e paradas anuais são pesados — carregam apenas ao abrir a seção
   const { ordens: ordensAnuaisRaw } = useAnalises(inicioAnual, hojeStr);
   const { registros: registrosDiariosAnuaisRaw, loading: loadingAnualRegs } = useRegistrosDiariosAnalises(
-    comparacaoAnualAberta ? inicioAnual : null,
-    comparacaoAnualAberta ? hojeStr : null,
+    inicioAnual,
+    hojeStr,
   );
   const { paradas: paradasAnuaisRaw } = useParadasAnalises(
-    comparacaoAnualAberta ? inicioAnual : null,
-    comparacaoAnualAberta ? hojeStr : null,
+    inicioAnual,
+    hojeStr,
   );
 
   // Subconjunto para cálculo de kg/h: apenas registros não-reprovados.
@@ -937,14 +937,6 @@ export default function PainelAnalises() {
       C.cyan,
     );
 
-    // ── Produtividade kg/h ────────────────────────────────────────────────────
-    drawLine(
-      "Media kg/hora por Mes - Ultimos 12 meses",
-      dadosProdutividadeMensal.map((d) => ({ label: d.mes, value: d.kgH })),
-      C.cyan,
-      115,
-    );
-
     // ── Por Classe ─────────────────────────────────────────────────────────────
     bld(11); doc.setTextColor(C.text);
     doc.text("Producao do Periodo por Classe", mL, curY);
@@ -1010,7 +1002,7 @@ export default function PainelAnalises() {
     }
 
     doc.save(`relatorio-producao-${dataInicio}-${dataFim}.pdf`);
-  }, [producaoTotal, mediaKgHora, capProdutivaMes, capRealMes, dadosMensais, dadosProdutividadeMensal, dadosPorClasse, dataInicio, dataFim, linhaFiltro]);
+  }, [producaoTotal, mediaKgHora, capProdutivaMes, capRealMes, dadosMensais, dadosPorClasse, dataInicio, dataFim, linhaFiltro]);
 
   // ── Reprovações ──────────────────────────────────────────────────────────────
   // Registros com reprovado=true e contou_volume=true: o kg conta no volume total
