@@ -1012,27 +1012,34 @@ export default function PainelAnalises() {
     doc.save(`relatorio-producao-${dataInicio}-${dataFim}.pdf`);
   }, [producaoTotal, mediaKgHora, capProdutivaMes, capRealMes, dadosMensais, dadosProdutividadeMensal, dadosPorClasse, dataInicio, dataFim, linhaFiltro]);
 
-  // ── Retrabalho ───────────────────────────────────────────────────────────────
-  // Registros com reprovado=true e contou_volume=true: extrusado mas fora de spec,
-  // conta no volume total mas não no kg/h — OP concluída, operador cria nova OP manualmente.
-  const retrabalhoRows = useMemo(() => {
-    const mapaOrdem = new Map<string, {
-      ordem_id: string; produto: string; lote: string | null; linha: number;
-      kg: number; data_min: string; data_max: string;
-    }>();
+  // ── Reprovações ──────────────────────────────────────────────────────────────
+  // Registros com reprovado=true e contou_volume=true: o kg conta no volume total
+  // mas NÃO no kg/h (o tempo vira parada de problema_processo).
+  // tipo_reprovacao = "reprocesso" → condição 1: voltou pra linha
+  // tipo_reprovacao = "descarte"   → condição 2: ficou fora (ou legado sem tipo)
+  type ReprovacaoRow = {
+    ordem_id: string; produto: string; lote: string | null; linha: number;
+    kg: number; data_min: string; data_max: string; motivo: string | null;
+  };
+
+  const { reprocessoRows, descarteRows } = useMemo(() => {
+    const mapaReprocesso = new Map<string, ReprovacaoRow>();
+    const mapaDescarte   = new Map<string, ReprovacaoRow>();
     registrosDiariosRaw.forEach((r: any) => {
       if (!r.reprovado || !r.contou_volume) return;
       if (linhaFiltro !== 0 && Number(r.ordens?.linha) !== linhaFiltro) return;
+      const tipo = r.ordens?.tipo_reprovacao ?? "descarte"; // legado sem tipo → descarte
+      const mapa = tipo === "reprocesso" ? mapaReprocesso : mapaDescarte;
       const items: any[] = Array.isArray(r.registro_producao) ? r.registro_producao : [];
       const kgItems = items.reduce((s: number, it: any) => s + (it.qty || 0) * (it.peso || 0), 0);
       const kg = kgItems > 0 ? kgItems : (Number(r.ordens?.quantidade_real) || 0);
-      const existing = mapaOrdem.get(r.ordem_id);
+      const existing = mapa.get(r.ordem_id);
       if (existing) {
         existing.kg += kgItems > 0 ? kgItems : 0;
         if (r.data < existing.data_min) existing.data_min = r.data;
         if (r.data > existing.data_max) existing.data_max = r.data;
       } else {
-        mapaOrdem.set(r.ordem_id, {
+        mapa.set(r.ordem_id, {
           ordem_id: r.ordem_id,
           produto: r.ordens?.produto ?? "—",
           lote: r.ordens?.lote ?? null,
@@ -1040,13 +1047,23 @@ export default function PainelAnalises() {
           kg,
           data_min: r.data,
           data_max: r.data,
+          motivo: r.ordens?.motivo_reprovacao ?? null,
         });
       }
     });
-    return [...mapaOrdem.values()].sort((a, b) => b.data_max.localeCompare(a.data_max));
+    return {
+      reprocessoRows: [...mapaReprocesso.values()].sort((a, b) => b.data_max.localeCompare(a.data_max)),
+      descarteRows:   [...mapaDescarte.values()].sort((a, b) => b.data_max.localeCompare(a.data_max)),
+    };
   }, [registrosDiariosRaw, linhaFiltro]);
 
-  const totalKgRetrabalho = useMemo(() => retrabalhoRows.reduce((s, r) => s + r.kg, 0), [retrabalhoRows]);
+  const totalKgReprocesso = useMemo(() => reprocessoRows.reduce((s, r) => s + r.kg, 0), [reprocessoRows]);
+  const totalKgDescarte   = useMemo(() => descarteRows.reduce((s, r) => s + r.kg, 0), [descarteRows]);
+  const totalKgReprovacoes = totalKgReprocesso + totalKgDescarte;
+  const totalOpsReprovacoes = reprocessoRows.length + descarteRows.length;
+  // mantém alias para compatibilidade com eventual uso externo
+  const retrabalhoRows = descarteRows;
+  const totalKgRetrabalho = totalKgDescarte;
 
   // ── Render ──────────────────────────────────────────────────────────────────
 
@@ -1950,75 +1967,161 @@ export default function PainelAnalises() {
             </div>
           </div>
 
-          {/* ── Relatório de Retrabalho ── */}
+          {/* ── Reprovações ── */}
           <div style={{ marginTop: "2rem" }}>
+            {/* Cabeçalho + resumo geral */}
             <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.75rem" }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: 32, width: 32, borderRadius: "0.5rem", background: "#DC262618", flexShrink: 0 }}>
                 <XCircleIcon size={16} style={{ color: D.red }} />
               </div>
               <div>
-                <h3 style={{ fontSize: "1rem", fontWeight: 700, color: D.text, margin: 0 }}>Retrabalho</h3>
+                <h3 style={{ fontSize: "1rem", fontWeight: 700, color: D.text, margin: 0 }}>Reprovações</h3>
                 <p style={{ fontSize: 11, color: D.muted, margin: 0 }}>
-                  OPs reprovadas que contaram volume — extrusadas mas fora de especificação · {descPeriodo}
+                  OPs reprovadas no período — o kg conta no volume total mas não no kg/h · {descPeriodo}
                 </p>
               </div>
-              {retrabalhoRows.length > 0 && (
+              {totalOpsReprovacoes > 0 && (
                 <div style={{ marginLeft: "auto", textAlign: "right" }}>
-                  <p style={{ fontSize: 11, color: D.muted, margin: 0 }}>Total de retrabalho</p>
+                  <p style={{ fontSize: 11, color: D.muted, margin: 0 }}>Total reprovado</p>
                   <p style={{ fontSize: "1.125rem", fontWeight: 700, color: D.red, margin: 0, fontFamily: "monospace" }}>
-                    {totalKgRetrabalho.toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kg
+                    {totalKgReprovacoes.toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kg
                   </p>
+                  <p style={{ fontSize: 11, color: D.muted, margin: 0 }}>{totalOpsReprovacoes} OP{totalOpsReprovacoes !== 1 ? "s" : ""}</p>
                 </div>
               )}
             </div>
-            <div style={{ borderRadius: "0.5rem", border: `1px solid ${D.border}`, overflow: "hidden", background: D.card }}>
-              {retrabalhoRows.length === 0 ? (
-                <div style={{ padding: "2rem", textAlign: "center", color: D.muted, fontSize: 13 }}>
-                  Nenhum retrabalho no período{linhaFiltro !== 0 ? ` · Linha ${linhaFiltro}` : ""}
+
+            {/* Cards resumo por tipo */}
+            {totalOpsReprovacoes > 0 && (
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem", marginBottom: "1rem" }}>
+                <div style={{ borderRadius: "0.5rem", border: `1px solid ${D.border}`, background: D.card, padding: "0.875rem 1rem" }}>
+                  <p style={{ fontSize: 11, fontWeight: 600, color: "#f97316", margin: "0 0 0.25rem", textTransform: "uppercase", letterSpacing: "0.05em" }}>Reprocesso (voltou pra linha)</p>
+                  <p style={{ fontSize: "1.5rem", fontWeight: 700, color: "#f97316", margin: 0, fontFamily: "monospace" }}>
+                    {totalKgReprocesso.toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kg
+                  </p>
+                  <p style={{ fontSize: 11, color: D.muted, margin: "0.25rem 0 0" }}>{reprocessoRows.length} OP{reprocessoRows.length !== 1 ? "s" : ""} — material refeito</p>
                 </div>
-              ) : (
-                <div style={{ overflowX: "auto" }}>
-                  <table style={{ width: "100%", fontSize: "0.8125rem", borderCollapse: "collapse" }}>
-                    <thead>
-                      <tr style={{ borderBottom: `1px solid ${D.border}`, background: D.cardAlt }}>
-                        <th style={{ padding: "0.625rem 0.75rem", textAlign: "left", fontWeight: 600, color: D.muted, fontSize: 11 }}>Produto</th>
-                        <th style={{ padding: "0.625rem 0.75rem", textAlign: "left", fontWeight: 600, color: D.muted, fontSize: 11 }}>Lote</th>
-                        <th style={{ padding: "0.625rem 0.75rem", textAlign: "center", fontWeight: 600, color: D.muted, fontSize: 11 }}>Linha</th>
-                        <th style={{ padding: "0.625rem 0.75rem", textAlign: "left", fontWeight: 600, color: D.muted, fontSize: 11 }}>Data</th>
-                        <th style={{ padding: "0.625rem 0.75rem", textAlign: "right", fontWeight: 600, color: D.muted, fontSize: 11 }}>kg retrabalho</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {retrabalhoRows.map((row) => (
-                        <tr key={row.ordem_id} style={{ borderBottom: `1px solid ${D.border}` }}>
-                          <td style={{ padding: "0.5rem 0.75rem", color: D.text, fontWeight: 500, fontSize: 12 }}>{row.produto}</td>
-                          <td style={{ padding: "0.5rem 0.75rem", color: D.muted, fontFamily: "monospace", fontSize: 11 }}>{row.lote ?? "—"}</td>
-                          <td style={{ padding: "0.5rem 0.75rem", textAlign: "center", color: D.muted, fontSize: 12 }}>{row.linha || "—"}</td>
-                          <td style={{ padding: "0.5rem 0.75rem", color: D.muted, fontSize: 11, fontFamily: "monospace" }}>
-                            {row.data_min === row.data_max
-                              ? format(new Date(row.data_min + "T12:00:00"), "dd/MM/yyyy", { locale: ptBR })
-                              : `${format(new Date(row.data_min + "T12:00:00"), "dd/MM", { locale: ptBR })} – ${format(new Date(row.data_max + "T12:00:00"), "dd/MM/yyyy", { locale: ptBR })}`}
+                <div style={{ borderRadius: "0.5rem", border: `1px solid ${D.border}`, background: D.card, padding: "0.875rem 1rem" }}>
+                  <p style={{ fontSize: 11, fontWeight: 600, color: D.red, margin: "0 0 0.25rem", textTransform: "uppercase", letterSpacing: "0.05em" }}>Descarte (ficou fora)</p>
+                  <p style={{ fontSize: "1.5rem", fontWeight: 700, color: D.red, margin: 0, fontFamily: "monospace" }}>
+                    {totalKgDescarte.toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kg
+                  </p>
+                  <p style={{ fontSize: 11, color: D.muted, margin: "0.25rem 0 0" }}>{descarteRows.length} OP{descarteRows.length !== 1 ? "s" : ""} — sem reprocesso</p>
+                </div>
+              </div>
+            )}
+
+            {/* Tabela reprocesso */}
+            {reprocessoRows.length > 0 && (
+              <div style={{ marginBottom: "1rem" }}>
+                <p style={{ fontSize: 12, fontWeight: 600, color: "#f97316", margin: "0 0 0.5rem", display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                  Reprocesso — voltou pra linha
+                </p>
+                <div style={{ borderRadius: "0.5rem", border: `1px solid ${D.border}`, overflow: "hidden", background: D.card }}>
+                  <div style={{ overflowX: "auto" }}>
+                    <table style={{ width: "100%", fontSize: "0.8125rem", borderCollapse: "collapse" }}>
+                      <thead>
+                        <tr style={{ borderBottom: `1px solid ${D.border}`, background: D.cardAlt }}>
+                          <th style={{ padding: "0.625rem 0.75rem", textAlign: "left", fontWeight: 600, color: D.muted, fontSize: 11 }}>Produto</th>
+                          <th style={{ padding: "0.625rem 0.75rem", textAlign: "left", fontWeight: 600, color: D.muted, fontSize: 11 }}>Lote</th>
+                          <th style={{ padding: "0.625rem 0.75rem", textAlign: "center", fontWeight: 600, color: D.muted, fontSize: 11 }}>Linha</th>
+                          <th style={{ padding: "0.625rem 0.75rem", textAlign: "left", fontWeight: 600, color: D.muted, fontSize: 11 }}>Data</th>
+                          <th style={{ padding: "0.625rem 0.75rem", textAlign: "left", fontWeight: 600, color: D.muted, fontSize: 11 }}>Motivo</th>
+                          <th style={{ padding: "0.625rem 0.75rem", textAlign: "right", fontWeight: 600, color: D.muted, fontSize: 11 }}>kg reprovado</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {reprocessoRows.map((row) => (
+                          <tr key={row.ordem_id} style={{ borderBottom: `1px solid ${D.border}` }}>
+                            <td style={{ padding: "0.5rem 0.75rem", color: D.text, fontWeight: 500, fontSize: 12 }}>{row.produto}</td>
+                            <td style={{ padding: "0.5rem 0.75rem", color: D.muted, fontFamily: "monospace", fontSize: 11 }}>{row.lote ?? "—"}</td>
+                            <td style={{ padding: "0.5rem 0.75rem", textAlign: "center", color: D.muted, fontSize: 12 }}>{row.linha || "—"}</td>
+                            <td style={{ padding: "0.5rem 0.75rem", color: D.muted, fontSize: 11, fontFamily: "monospace" }}>
+                              {row.data_min === row.data_max
+                                ? format(new Date(row.data_min + "T12:00:00"), "dd/MM/yyyy", { locale: ptBR })
+                                : `${format(new Date(row.data_min + "T12:00:00"), "dd/MM", { locale: ptBR })} – ${format(new Date(row.data_max + "T12:00:00"), "dd/MM/yyyy", { locale: ptBR })}`}
+                            </td>
+                            <td style={{ padding: "0.5rem 0.75rem", color: D.muted, fontSize: 11 }}>{row.motivo ?? "—"}</td>
+                            <td style={{ padding: "0.5rem 0.75rem", textAlign: "right", fontWeight: 700, color: "#f97316", fontSize: 12, fontFamily: "monospace" }}>
+                              {row.kg.toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 })}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr style={{ borderTop: `2px solid ${D.border}`, background: D.cardAlt }}>
+                          <td colSpan={5} style={{ padding: "0.5rem 0.75rem", fontWeight: 600, color: D.muted, fontSize: 11 }}>
+                            Total · {reprocessoRows.length} OP{reprocessoRows.length !== 1 ? "s" : ""}
                           </td>
-                          <td style={{ padding: "0.5rem 0.75rem", textAlign: "right", fontWeight: 700, color: D.red, fontSize: 12, fontFamily: "monospace" }}>
-                            {row.kg.toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 })}
+                          <td style={{ padding: "0.5rem 0.75rem", textAlign: "right", fontWeight: 700, color: "#f97316", fontSize: 13, fontFamily: "monospace" }}>
+                            {totalKgReprocesso.toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 })}
                           </td>
                         </tr>
-                      ))}
-                    </tbody>
-                    <tfoot>
-                      <tr style={{ borderTop: `2px solid ${D.border}`, background: D.cardAlt }}>
-                        <td colSpan={4} style={{ padding: "0.5rem 0.75rem", fontWeight: 600, color: D.muted, fontSize: 11 }}>
-                          Total · {retrabalhoRows.length} OP{retrabalhoRows.length !== 1 ? "s" : ""}
-                        </td>
-                        <td style={{ padding: "0.5rem 0.75rem", textAlign: "right", fontWeight: 700, color: D.red, fontSize: 13, fontFamily: "monospace" }}>
-                          {totalKgRetrabalho.toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 })}
-                        </td>
-                      </tr>
-                    </tfoot>
-                  </table>
+                      </tfoot>
+                    </table>
+                  </div>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
+
+            {/* Tabela descarte */}
+            {descarteRows.length > 0 && (
+              <div>
+                <p style={{ fontSize: 12, fontWeight: 600, color: D.red, margin: "0 0 0.5rem", display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                  Descarte — ficou fora sem reprocesso
+                </p>
+                <div style={{ borderRadius: "0.5rem", border: `1px solid ${D.border}`, overflow: "hidden", background: D.card }}>
+                  <div style={{ overflowX: "auto" }}>
+                    <table style={{ width: "100%", fontSize: "0.8125rem", borderCollapse: "collapse" }}>
+                      <thead>
+                        <tr style={{ borderBottom: `1px solid ${D.border}`, background: D.cardAlt }}>
+                          <th style={{ padding: "0.625rem 0.75rem", textAlign: "left", fontWeight: 600, color: D.muted, fontSize: 11 }}>Produto</th>
+                          <th style={{ padding: "0.625rem 0.75rem", textAlign: "left", fontWeight: 600, color: D.muted, fontSize: 11 }}>Lote</th>
+                          <th style={{ padding: "0.625rem 0.75rem", textAlign: "center", fontWeight: 600, color: D.muted, fontSize: 11 }}>Linha</th>
+                          <th style={{ padding: "0.625rem 0.75rem", textAlign: "left", fontWeight: 600, color: D.muted, fontSize: 11 }}>Data</th>
+                          <th style={{ padding: "0.625rem 0.75rem", textAlign: "left", fontWeight: 600, color: D.muted, fontSize: 11 }}>Motivo</th>
+                          <th style={{ padding: "0.625rem 0.75rem", textAlign: "right", fontWeight: 600, color: D.muted, fontSize: 11 }}>kg reprovado</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {descarteRows.map((row) => (
+                          <tr key={row.ordem_id} style={{ borderBottom: `1px solid ${D.border}` }}>
+                            <td style={{ padding: "0.5rem 0.75rem", color: D.text, fontWeight: 500, fontSize: 12 }}>{row.produto}</td>
+                            <td style={{ padding: "0.5rem 0.75rem", color: D.muted, fontFamily: "monospace", fontSize: 11 }}>{row.lote ?? "—"}</td>
+                            <td style={{ padding: "0.5rem 0.75rem", textAlign: "center", color: D.muted, fontSize: 12 }}>{row.linha || "—"}</td>
+                            <td style={{ padding: "0.5rem 0.75rem", color: D.muted, fontSize: 11, fontFamily: "monospace" }}>
+                              {row.data_min === row.data_max
+                                ? format(new Date(row.data_min + "T12:00:00"), "dd/MM/yyyy", { locale: ptBR })
+                                : `${format(new Date(row.data_min + "T12:00:00"), "dd/MM", { locale: ptBR })} – ${format(new Date(row.data_max + "T12:00:00"), "dd/MM/yyyy", { locale: ptBR })}`}
+                            </td>
+                            <td style={{ padding: "0.5rem 0.75rem", color: D.muted, fontSize: 11 }}>{row.motivo ?? "—"}</td>
+                            <td style={{ padding: "0.5rem 0.75rem", textAlign: "right", fontWeight: 700, color: D.red, fontSize: 12, fontFamily: "monospace" }}>
+                              {row.kg.toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 })}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr style={{ borderTop: `2px solid ${D.border}`, background: D.cardAlt }}>
+                          <td colSpan={5} style={{ padding: "0.5rem 0.75rem", fontWeight: 600, color: D.muted, fontSize: 11 }}>
+                            Total · {descarteRows.length} OP{descarteRows.length !== 1 ? "s" : ""}
+                          </td>
+                          <td style={{ padding: "0.5rem 0.75rem", textAlign: "right", fontWeight: 700, color: D.red, fontSize: 13, fontFamily: "monospace" }}>
+                            {totalKgDescarte.toLocaleString("pt-BR", { minimumFractionDigits: 3, maximumFractionDigits: 3 })}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {totalOpsReprovacoes === 0 && (
+              <div style={{ borderRadius: "0.5rem", border: `1px solid ${D.border}`, background: D.card, padding: "2rem", textAlign: "center", color: D.muted, fontSize: 13 }}>
+                Nenhuma reprovação no período{linhaFiltro !== 0 ? ` · Linha ${linhaFiltro}` : ""}
+              </div>
+            )}
           </div>
         </>
       )}

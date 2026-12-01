@@ -287,7 +287,7 @@ export function useRegistrosDiariosOrdem(ordemId: string | null) {
     if (!ordemId) { setRegistros([]); return; }
     const { data } = await (supabase as any)
       .from("registros_diarios")
-      .select("id, ordem_id, data, hora_inicio, hora_fim, registro_producao")
+      .select("id, ordem_id, data, hora_inicio, hora_fim, registro_producao, reprovado")
       .eq("ordem_id", ordemId)
       .order("data", { ascending: true });
     setRegistros(data ?? []);
@@ -329,7 +329,7 @@ export function useRegistrosDiariosAnalises(dataInicio: string | null, dataFim: 
     while (true) {
       const { data, error } = await (supabase as any)
         .from("registros_diarios")
-        .select("ordem_id, data, hora_inicio, hora_fim, registro_producao, reprovado, contou_volume, ordens(linha, quantidade, quantidade_real, formula_id, produto, lote)")
+        .select("ordem_id, data, hora_inicio, hora_fim, registro_producao, reprovado, contou_volume, ordens(linha, quantidade, quantidade_real, formula_id, produto, lote, tipo_reprovacao, motivo_reprovacao)")
         .gte("data", dataInicio)
         .lte("data", dataFim)
         .or("reprovado.eq.false,contou_volume.eq.true")

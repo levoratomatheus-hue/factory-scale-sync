@@ -391,8 +391,10 @@ const SortableCard = memo(function SortableCard({
   const CONCLUIDO_BG = 'border-green-400 bg-green-100/80 dark:bg-green-900/40';
 
   // Borda colorida por status — igual ao padrão do Comercial
+  const reprovadaNesteDia = !!(registros?.some((r: any) => r.reprovado === true && r.data === dataSelecionada));
+
   const cardBorderClass =
-    ordem.motivo_reprovacao                                          ? 'border-red-300 bg-red-50/60 dark:bg-red-900/20' :
+    reprovadaNesteDia                                                ? 'border-red-300 bg-red-50/60 dark:bg-red-900/20' :
     ordem.status === 'concluido'                                     ? CONCLUIDO_BG :
     atrasado                                                         ? 'border-2 border-red-600 dark:border-red-500 bg-red-50/[.05] dark:bg-red-950/20 shadow-[0_0_8px_2px_rgba(220,38,38,0.22)]' :
     ordem.programacao_confirmada                                     ? 'border-green-400' :
@@ -401,7 +403,7 @@ const SortableCard = memo(function SortableCard({
     'border-border';
 
   const dotClass =
-    ordem.motivo_reprovacao    ? 'bg-red-500'    :
+    reprovadaNesteDia          ? 'bg-red-500'    :
     ordem.status === 'concluido' ? 'bg-green-500' :
     atrasado                   ? 'bg-red-400'    :
     ordem.programacao_confirmada ? 'bg-green-500' :
@@ -412,7 +414,7 @@ const SortableCard = memo(function SortableCard({
   return (
     <div
       ref={setNodeRef}
-      style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.4 : 1 }}
+      style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.4 : 1, ...(reprovadaNesteDia ? { background: '#fee2e2' } : {}) }}
       className={cn('rounded-xl border bg-card select-none', cardBorderClass)}
     >
       {/* ── Cabeçalho — sempre visível ─────────────────────────── */}
@@ -505,15 +507,17 @@ const SortableCard = memo(function SortableCard({
                     const hi = reg.hora_inicio ? String(reg.hora_inicio).slice(0, 5) : null;
                     const hf = reg.hora_fim ? String(reg.hora_fim).slice(0, 5) : null;
                     const dataFmt = reg.data ? format(new Date(reg.data + "T12:00:00"), "dd/MM") : "";
+                    const eReprovado = reg.reprovado === true;
                     return (
-                      <div key={reg.id} className={`px-1.5 py-1 ${i > 0 ? "border-t border-blue-200 dark:border-blue-800" : ""}`}>
+                      <div key={reg.id} style={eReprovado ? { background: "#fee2e2" } : {}} className={`px-1.5 py-1 ${i > 0 ? "border-t border-blue-200 dark:border-blue-800" : ""} ${eReprovado ? "text-red-700 dark:text-red-400" : ""}`}>
                         <div className="flex items-center gap-1">
                           <span className="w-[28px] shrink-0 text-muted-foreground">{dataFmt}</span>
                           <span className="flex-1 text-right font-semibold">{kg > 0 ? `${kg.toLocaleString("pt-BR", { maximumFractionDigits: 3 })} kg` : "—"}</span>
+                          {eReprovado && <span className="text-[9px] font-bold text-red-500 uppercase tracking-wide shrink-0">reprov.</span>}
                           <button onClick={(e) => { e.stopPropagation(); onEditarRegistro(ordem, reg); }} className="text-blue-400 hover:text-blue-600 dark:text-blue-500 dark:hover:text-blue-300 shrink-0" title="Editar"><Pencil className="h-3 w-3" /></button>
                           <button onClick={(e) => { e.stopPropagation(); onDeletarRegistro(ordem, reg); }} className="text-blue-300 hover:text-red-500 dark:text-blue-600 dark:hover:text-red-400 shrink-0" title="Excluir"><Trash2 className="h-3 w-3" /></button>
                         </div>
-                        {hi && hf && <div className="text-blue-500 dark:text-blue-400 mt-0.5 pl-[28px]">{hi}–{hf}</div>}
+                        {hi && hf && <div className={`mt-0.5 pl-[28px] ${eReprovado ? "text-red-400" : "text-blue-500 dark:text-blue-400"}`}>{hi}–{hf}</div>}
                       </div>
                     );
                   })}
@@ -845,7 +849,7 @@ export default function PainelProgramacao() {
       allIds.length > 0
         ? (supabase as any)
             .from("registros_diarios")
-            .select("id, ordem_id, data, registro_producao, hora_inicio, hora_fim")
+            .select("id, ordem_id, data, registro_producao, hora_inicio, hora_fim, reprovado")
             .in("ordem_id", allIds)
             .order("data", { ascending: true })
         : Promise.resolve({ data: [] as any[] }),
@@ -867,7 +871,7 @@ export default function PainelProgramacao() {
       if (o.status !== "concluido" && o.status !== "aguardando_liberacao") return true;
       const diasComRegistro = new Set((regsPorOrdem[o.id] ?? []).map((r: any) => r.data));
       if (diasComRegistro.size === 0) return true; // concluída direto, sem registros: fica pela data programada
-      if (o.motivo_reprovacao && o.data_reprovacao === dataSel) return true; // reprovada contando volume nesse dia
+      if (o.data_reprovacao === dataSel) return true; // reprovada nesse dia — aparece como card vermelho
       return diasComRegistro.has(dataSel);
     });
 

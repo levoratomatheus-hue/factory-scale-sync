@@ -102,7 +102,7 @@ const OrdemFilaCard = memo(function OrdemFilaCard({
 }) {
   return (
     <div
-      className="bg-card rounded-lg border p-3 flex items-center gap-3 cursor-pointer hover:bg-muted/40 transition-colors"
+      className={`rounded-lg border p-3 flex items-center gap-3 cursor-pointer hover:bg-muted/40 transition-colors ${ordem.data_reprovacao ? 'bg-red-50 dark:bg-red-950/30 border-red-400 dark:border-red-700' : 'bg-card'}`}
       onClick={() => onVerFormula(ordem)}
     >
       <div className="flex items-center justify-center h-8 w-8 rounded-full bg-muted text-muted-foreground font-bold text-sm shrink-0">
@@ -113,6 +113,9 @@ const OrdemFilaCard = memo(function OrdemFilaCard({
           <span className="text-sm font-medium truncate">{ordem.produto}</span>
           {aindaEmPesagem(ordem) && (
             <span className="rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap">Em pesagem</span>
+          )}
+          {ordem.data_reprovacao && (
+            <span className="rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400 px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap">Reprocesso</span>
           )}
         </div>
         <div className="text-xs text-muted-foreground flex items-center gap-1.5 flex-wrap">
@@ -126,6 +129,9 @@ const OrdemFilaCard = memo(function OrdemFilaCard({
           <div className="text-xs text-primary font-medium mt-0.5">
             {formatKg(kgHoje)} kg produzidos hoje
           </div>
+        )}
+        {ordem.data_reprovacao && ordem.motivo_reprovacao && (
+          <div className="text-xs text-red-700 dark:text-red-400 mt-0.5 truncate">✖ {ordem.motivo_reprovacao}</div>
         )}
       </div>
       {!emLinha && (
@@ -591,7 +597,7 @@ export default function PainelLinha({ linha }: PainelLinhaProps) {
             </div>
           </div>
 
-          <div className="max-w-2xl mx-auto w-full bg-card rounded-xl border-2 border-status-line/40 p-3 sm:p-4 space-y-2.5">
+          <div style={registros.some(r => r.reprovado) ? { background: '#fee2e2', borderColor: '#fca5a5' } : {}} className={`max-w-2xl mx-auto w-full rounded-xl border-2 p-3 sm:p-4 space-y-2.5 ${registros.some(r => r.reprovado) ? 'border-red-400' : 'bg-card border-status-line/40'}`}>
             <div className="flex items-baseline gap-3 flex-wrap">
               <div className="text-xl font-bold leading-tight">{emLinha.produto}</div>
               <MarcaBadge marca={emLinha.marca} />
@@ -917,7 +923,7 @@ export default function PainelLinha({ linha }: PainelLinhaProps) {
                 const prodStr = filled.map((i: any) => `${i.qty}× ${formatKg(i.peso)} kg`).join(" + ");
                 const horas = parseHoras(r.hora_inicio, r.hora_fim);
                 return (
-                  <div key={r.id} className="rounded-lg border bg-muted/30 px-3 py-2 flex items-start justify-between gap-2">
+                  <div key={r.id} style={r.reprovado ? { background: '#fee2e2', borderColor: '#fca5a5' } : {}} className="rounded-lg border bg-muted/30 px-3 py-2 flex items-start justify-between gap-2">
                     <div className="space-y-0.5 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-sm font-semibold">

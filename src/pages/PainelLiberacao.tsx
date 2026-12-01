@@ -572,12 +572,13 @@ export default function PainelLiberacao() {
         await (supabase as any).from("paradas").insert(paradasPayload);
       }
 
-      // Marcar todos os registros desta OP como reprovados para excluí-los dos cálculos de produção
+      // Marcar todos os registros desta OP como reprovados e contando volume
+      // (volta pra linha = reprocesso; o kg original entra no volume total mas não no kg/h)
       const idsRegs = regs.map((r: any) => r.id).filter(Boolean);
       if (idsRegs.length > 0) {
         await (supabase as any)
           .from("registros_diarios")
-          .update({ reprovado: true })
+          .update({ reprovado: true, contou_volume: true })
           .in("id", idsRegs);
       }
     }
@@ -594,6 +595,7 @@ export default function PainelLiberacao() {
         obs_linha: null,
         data_programacao: hoje,
         data_reprovacao: hoje,
+        tipo_reprovacao: "reprocesso",
       } as any)
       .eq("id", ordem.id);
     if (error) {
@@ -694,6 +696,7 @@ export default function PainelLiberacao() {
         data_conclusao: new Date().toISOString(),
         motivo_reprovacao: motivoReprovacao.trim() || null,
         data_reprovacao: hoje,
+        tipo_reprovacao: "descarte",
         ...(isNaN(parsed) ? {} : { quantidade_real: parsed }),
       } as any)
       .eq("id", ordem.id);
@@ -792,7 +795,7 @@ export default function PainelLiberacao() {
           {ordens.map((ordem) => {
             const regs = registrosPorOrdem[ordem.id] ?? [];
             return (
-              <div key={ordem.id} className="bg-card dark:bg-gray-800 rounded-xl border-2 border-orange-200 dark:border-orange-800 p-5 space-y-3">
+              <div key={ordem.id} className={`rounded-xl border-2 p-5 space-y-3 ${ordem.motivo_reprovacao ? 'bg-red-50 dark:bg-red-950/30 border-red-400 dark:border-red-700' : 'bg-card dark:bg-gray-800 border-orange-200 dark:border-orange-800'}`}>
                 {/* Cabeçalho */}
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
