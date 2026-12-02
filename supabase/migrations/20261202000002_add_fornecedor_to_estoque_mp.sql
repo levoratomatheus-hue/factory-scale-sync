@@ -1,0 +1,1 @@
+ALTER TABLE estoque_mp ADD COLUMN IF NOT EXISTS fornecedor TEXT;

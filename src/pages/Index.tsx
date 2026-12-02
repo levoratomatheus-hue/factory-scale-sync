@@ -1,7 +1,7 @@
 import { useState, useCallback, useMemo, useEffect, memo, ReactNode, lazy, Suspense } from 'react';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { supabase } from '@/integrations/supabase/client';
-import { LayoutDashboard, Scale, PlusCircle, History, FileUp, LogOut, Loader2, FlaskConical, Factory, ShieldCheck, CalendarDays, BarChart2, ChevronDown, Package, Briefcase, ClipboardList, Wrench, Settings, Home, Hammer, Sun, Moon, PauseCircle, Sheet, TestTube2, ShoppingCart, Recycle, Palette, Inbox, ArrowLeftRight, Search, Boxes } from 'lucide-react';
+import { LayoutDashboard, Scale, PlusCircle, History, FileUp, LogOut, Loader2, FlaskConical, Factory, ShieldCheck, CalendarDays, BarChart2, ChevronDown, Package, Briefcase, ClipboardList, Wrench, Settings, Home, Hammer, Sun, Moon, PauseCircle, Sheet, TestTube2, ShoppingCart, Recycle, Palette, Inbox, ArrowLeftRight, Search, Boxes, Hash } from 'lucide-react';
 import Login from './Login';
 
 const importPainelGestor             = () => import('./PainelGestor');
@@ -48,6 +48,7 @@ const EstoqueMP                     = lazy(() => import('./EstoqueMP'));
 const EstoqueMPPG                   = lazy(() => import('./EstoqueMPPG'));
 const HistoricoMovimentacoesMP      = lazy(() => import('./HistoricoMovimentacoesMP'));
 const ConferenciaEstoque            = lazy(() => import('./ConferenciaEstoque'));
+const CodigosInternosMP             = lazy(() => import('./CodigosInternosMP'));
 const ConsultaProducaoProduto       = lazy(() => import('./ConsultaProducaoProduto'));
 const ReunioesOperador              = lazy(() => import('./ReunioesOperador'));
 const GestaoReunioes                = lazy(() => import('./GestaoReunioes'));
@@ -94,6 +95,7 @@ type TabGestorId =
   | 'estoque_mp_pg'
   | 'historico_mov_mp'
   | 'conferencia_estoque'
+  | 'codigos_internos_mp'
   | 'reunioes_gestao'
   | 'rnc';
 
@@ -198,6 +200,7 @@ const ALL_TAB_LABELS = new Map<TabGestorId, string>([
   ['estoque_mp_pg' as TabGestorId, 'Estoque MP PG'],
   ['historico_mov_mp' as TabGestorId, 'Histórico de Movimentações'],
   ['conferencia_estoque' as TabGestorId, 'Conferência de Estoque'],
+  ['codigos_internos_mp' as TabGestorId, 'Códigos Internos MP'],
 ]);
 
 function resolveLinhaNumber(balanca: string | null): number | null {
@@ -245,6 +248,7 @@ const KEEP_ALIVE_TABS = new Set<TabGestorId>([
   'estoque_mp_pg',
   'historico_mov_mp',
   'conferencia_estoque',
+  'codigos_internos_mp',
 ]);
 
 // Mantém o componente montado no DOM mas invisível quando a aba não está ativa.
@@ -754,6 +758,17 @@ export default function Index() {
                         <span>Conferência de Estoque</span>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
+                    <SidebarMenuItem>
+                      <SidebarMenuButton
+                        isActive={activeTab === 'codigos_internos_mp'}
+                        tooltip="Códigos Internos MP"
+                        onClick={() => goToTab('codigos_internos_mp')}
+                        size="sm"
+                      >
+                        <Hash className="h-3.5 w-3.5 shrink-0" />
+                        <span>Códigos Internos MP</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
                   </SidebarMenu>
                 </SidebarGroupContent>
               )}
@@ -830,6 +845,7 @@ export default function Index() {
                   {activeTab === 'estoque_mp_pg'       && <EstoqueMPPG perfilNome={perfil.nome} papel={perfil.papel} />}
                   {activeTab === 'historico_mov_mp'    && <HistoricoMovimentacoesMP />}
                   {activeTab === 'conferencia_estoque' && <ConferenciaEstoque />}
+                  {activeTab === 'codigos_internos_mp' && <CodigosInternosMP />}
                 </Suspense>
               </ErrorBoundary>
             </main>
@@ -1268,6 +1284,17 @@ export default function Index() {
                     <span>Conferência de Estoque</span>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    isActive={activeTab === 'codigos_internos_mp'}
+                    tooltip="Códigos Internos MP"
+                    onClick={() => goToTab('codigos_internos_mp')}
+                    size="sm"
+                  >
+                    <Hash className="h-3.5 w-3.5 shrink-0" />
+                    <span>Códigos Internos MP</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
               </SidebarMenu>
             </SidebarGroupContent>
             )}
@@ -1538,6 +1565,13 @@ export default function Index() {
                 <KeepAlive active={activeTab === 'conferencia_estoque'}>
                   <Suspense fallback={TAB_LOADING}>
                     <ConferenciaEstoque />
+                  </Suspense>
+                </KeepAlive>
+              )}
+              {mountedTabs.has('codigos_internos_mp') && (
+                <KeepAlive active={activeTab === 'codigos_internos_mp'}>
+                  <Suspense fallback={TAB_LOADING}>
+                    <CodigosInternosMP />
                   </Suspense>
                 </KeepAlive>
               )}
