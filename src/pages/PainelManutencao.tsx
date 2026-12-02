@@ -22,7 +22,8 @@ import { toast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { Input } from "@/components/ui/input";
-import { Loader2, Wrench, Play, CheckCircle2, Clock, RefreshCw, CalendarRange, Package, PackageCheck, Pencil, Trash2, ClipboardList, XCircle, Building2, AlertCircle, ChevronDown, ShoppingCart, Users } from "lucide-react";
+import { Loader2, Wrench, Play, CheckCircle2, Clock, RefreshCw, CalendarRange, Package, PackageCheck, Pencil, Trash2, ClipboardList, XCircle, Building2, AlertCircle, ChevronDown, ShoppingCart, Users, Paperclip, ExternalLink } from "lucide-react";
+import { comprimirImagem } from "@/lib/imagem";
 
 function toStr(d: Date) { return d.toISOString().split("T")[0]; }
 function inicioSemana(d: Date) {
@@ -77,6 +78,7 @@ interface OS {
   prazo_retorno: string | null;
   peca_solicitada: boolean | null;
   peca_solicitada_em: string | null;
+  anexos: { path: string; nome: string; tipo: string; tamanho: number }[] | null;
   equipamentos?: { nome: string; tag: string | null; linha: number | null } | null;
 }
 
@@ -241,6 +243,9 @@ export default function PainelManutencao({ papel, perfilId, perfilNome }: Painel
   const [savingPecaChegou, setSavingPecaChegou] = useState<Set<string>>(new Set());
   const [savingIniciarOS, setSavingIniciarOS] = useState(false);
   const [tecnicoSelecionadoNome, setTecnicoSelecionadoNome] = useState("");
+  const [solucaoAnexos, setSolucaoAnexos] = useState<File[]>([]);
+  const [removendoAnexo, setRemovendoAnexo] = useState<string | null>(null);
+  const anexoInputRef = useRef<HTMLInputElement>(null);
 
   const [tecnicos, setTecnicos] = useState<{ id: string; nome: string; ativo: boolean }[]>([]);
   const [todosOsTecnicos, setTodosOsTecnicos] = useState<{ id: string; nome: string; ativo: boolean }[]>([]);
@@ -298,6 +303,7 @@ export default function PainelManutencao({ papel, perfilId, perfilNome }: Painel
         "aberta_em", "iniciado_em", "concluido_em",
         "observacoes_andamento", "motivo_reprovacao", "reprovada_em",
         "externa", "empresa_externa", "contato_externo", "prazo_retorno",
+        "anexos",
         "equipamentos(nome, tag, linha)",
       ].join(", "))
       .order("aberta_em", { ascending: false })
@@ -613,6 +619,61 @@ export default function PainelManutencao({ papel, perfilId, perfilNome }: Painel
     ));
   }
 
+  function sanitizarNomeArquivo(nome: string): string {
+    return nome
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9._-]/g, '_');
+  }
+
+  function fmtBytes(bytes: number): string {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  function onAnexoInputChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []);
+    const validos: File[] = [];
+    for (const file of files) {
+      if (file.size > 10 * 1024 * 1024) {
+        toast({ title: `"${file.name}" excede 10 MB e não será enviado`, variant: 'destructive' });
+      } else {
+        validos.push(file);
+      }
+    }
+    setSolucaoAnexos(prev => [...prev, ...validos]);
+    e.target.value = '';
+  }
+
+  async function abrirAnexo(path: string) {
+    const { data, error } = await (supabase as any).storage.from('os-anexos').createSignedUrl(path, 120);
+    if (error || !data?.signedUrl) {
+      toast({ title: 'Erro ao abrir arquivo', description: error?.message, variant: 'destructive' });
+      return;
+    }
+    window.open(data.signedUrl, '_blank');
+  }
+
+  async function removerAnexoOS(os: OS, path: string) {
+    if (!window.confirm('Remover este anexo? Esta ação não pode ser desfeita.')) return;
+    setRemovendoAnexo(path);
+    const { error: storageError } = await (supabase as any).storage.from('os-anexos').remove([path]);
+    if (storageError) {
+      toast({ title: 'Erro ao remover arquivo', description: storageError.message, variant: 'destructive' });
+      setRemovendoAnexo(null);
+      return;
+    }
+    const novosAnexos = (os.anexos ?? []).filter((a) => a.path !== path);
+    const { error: dbError } = await (supabase as any).from('ordens_servico').update({ anexos: novosAnexos }).eq('id', os.id);
+    setRemovendoAnexo(null);
+    if (dbError) {
+      toast({ title: 'Erro ao atualizar OS', description: dbError.message, variant: 'destructive' });
+      return;
+    }
+    setOss(prev => prev.map(o => o.id === os.id ? { ...o, anexos: novosAnexos } : o));
+    toast({ title: 'Anexo removido' });
+  }
+
   async function registrarSolucao() {
     if (!solucao_aplicadaDialogOS || savingSolucao) return;
     if (!solucao_aplicadaText.trim()) {
@@ -621,10 +682,38 @@ export default function PainelManutencao({ papel, perfilId, perfilNome }: Painel
     }
     setSavingSolucao(true);
 
-    const { error } = await (supabase as any).from("ordens_servico").update({
+    // Upload de anexos
+    const anexosSalvos: { path: string; nome: string; tipo: string; tamanho: number }[] = [];
+    for (const file of solucaoAnexos) {
+      const isImagem = file.type.startsWith('image/');
+      let conteudo: Blob = file;
+      let nomeOriginal = file.name;
+      let tipoFinal = file.type;
+      let tamanhoFinal = file.size;
+      if (isImagem) {
+        conteudo = await comprimirImagem(file);
+        nomeOriginal = nomeOriginal.replace(/\.[^.]+$/, '.jpg');
+        tipoFinal = 'image/jpeg';
+        tamanhoFinal = conteudo.size;
+      }
+      const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      const caminho = `${solucao_aplicadaDialogOS.id}/${ts}-${sanitizarNomeArquivo(nomeOriginal)}`;
+      const { error: uploadError } = await (supabase as any).storage.from('os-anexos').upload(caminho, conteudo, { contentType: tipoFinal });
+      if (uploadError) {
+        toast({ title: `Erro ao enviar "${file.name}"`, description: uploadError.message, variant: 'destructive' });
+        setSavingSolucao(false);
+        return;
+      }
+      anexosSalvos.push({ path: caminho, nome: file.name, tipo: tipoFinal, tamanho: tamanhoFinal });
+    }
+
+    const updatePayload: Record<string, any> = {
       status: "aguardando_aprovacao",
       solucao_aplicada: solucao_aplicadaText.trim(),
-    }).eq("id", solucao_aplicadaDialogOS.id);
+    };
+    if (anexosSalvos.length > 0) updatePayload.anexos = anexosSalvos;
+
+    const { error } = await (supabase as any).from("ordens_servico").update(updatePayload).eq("id", solucao_aplicadaDialogOS.id);
 
     if (error) {
       setSavingSolucao(false);
@@ -670,6 +759,7 @@ export default function PainelManutencao({ papel, perfilId, perfilNome }: Painel
     setSolucaoText("");
     setPecasUtilizadas([]);
     setSolucaoPecasAvulsas([]);
+    setSolucaoAnexos([]);
     await (supabase as any).from("os_andamentos").insert({
       os_id: osIdSolucao, tipo: "conclusao", texto: textoSolucao, criado_por: perfilNome,
     });
@@ -772,7 +862,14 @@ export default function PainelManutencao({ papel, perfilId, perfilNome }: Painel
         .eq("ordem_servico_id", os.id);
     }
 
-    // 4. Deleta a OS
+    // 4. Remove arquivos do Storage
+    const osData = oss.find(o => o.id === os.id);
+    const anexosPaths = (osData?.anexos ?? []).map(a => a.path);
+    if (anexosPaths.length > 0) {
+      await (supabase as any).storage.from('os-anexos').remove(anexosPaths);
+    }
+
+    // 5. Deleta a OS
     const { error } = await (supabase as any).from("ordens_servico").delete().eq("id", os.id);
     if (error) toast({ title: "Erro ao excluir OS", description: error.message, variant: "destructive" });
     else { toast({ title: "OS excluída e estoque restaurado" }); fetchOss(); }
@@ -1294,6 +1391,40 @@ export default function PainelManutencao({ papel, perfilId, perfilNome }: Painel
                       </div>
                     )}
 
+                    {/* Anexos */}
+                    {(os.anexos ?? []).length > 0 && (
+                      <div className="rounded-md bg-muted/30 border px-3 py-2 space-y-1.5">
+                        <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground flex items-center gap-1">
+                          <Paperclip className="h-3 w-3" /> Anexos
+                        </p>
+                        {(os.anexos ?? []).map((anexo) => (
+                          <div key={anexo.path} className="flex items-center gap-2 text-xs">
+                            <span className="flex-1 truncate text-foreground/80">{anexo.nome}</span>
+                            <span className="text-muted-foreground shrink-0 tabular-nums">{fmtBytes(anexo.tamanho)}</span>
+                            <button
+                              onClick={() => abrirAnexo(anexo.path)}
+                              title="Abrir em nova aba"
+                              className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                            >
+                              <ExternalLink className="h-3 w-3" />
+                            </button>
+                            {papel === "gestor" && (
+                              <button
+                                onClick={() => removerAnexoOS(os, anexo.path)}
+                                disabled={removendoAnexo === anexo.path}
+                                title="Remover anexo"
+                                className="p-1 rounded text-muted-foreground hover:text-red-600 hover:bg-red-50 transition-colors disabled:opacity-50"
+                              >
+                                {removendoAnexo === anexo.path
+                                  ? <Loader2 className="h-3 w-3 animate-spin" />
+                                  : <Trash2 className="h-3 w-3" />}
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
                     {/* Histórico de andamentos */}
                     <div className="space-y-1.5">
                       <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground flex items-center gap-1">
@@ -1631,7 +1762,7 @@ export default function PainelManutencao({ papel, perfilId, perfilNome }: Painel
       </Dialog>
 
       {/* Dialog: Registrar Solução */}
-      <Dialog open={!!solucao_aplicadaDialogOS} onOpenChange={(o) => { if (!o) { setSolucaoDialogOS(null); setPecasUtilizadas([]); setSolucaoPecasAvulsas([]); } }}>
+      <Dialog open={!!solucao_aplicadaDialogOS} onOpenChange={(o) => { if (!o) { setSolucaoDialogOS(null); setPecasUtilizadas([]); setSolucaoPecasAvulsas([]); setSolucaoAnexos([]); } }}>
         <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Registrar Solução</DialogTitle>
@@ -1716,9 +1847,53 @@ export default function PainelManutencao({ papel, perfilId, perfilNome }: Painel
                 </div>
               ))}
             </div>
+
+            {/* Anexos */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-sm font-medium flex items-center gap-1.5">
+                  <Paperclip className="h-4 w-4 text-muted-foreground" />
+                  Anexos
+                </label>
+                <button
+                  type="button"
+                  onClick={() => anexoInputRef.current?.click()}
+                  className="text-xs text-primary hover:underline flex items-center gap-1"
+                >
+                  + Anexar arquivo
+                </button>
+                <input
+                  ref={anexoInputRef}
+                  type="file"
+                  multiple
+                  accept=".pdf,.doc,.docx,.xls,.xlsx,image/*"
+                  className="hidden"
+                  onChange={onAnexoInputChange}
+                />
+              </div>
+              {solucaoAnexos.length === 0 ? (
+                <p className="text-xs text-muted-foreground">Nenhum arquivo selecionado. Aceita PDF, Word, Excel e imagens (máx. 10 MB cada).</p>
+              ) : (
+                <div className="space-y-1">
+                  {solucaoAnexos.map((f, idx) => (
+                    <div key={idx} className="flex items-center gap-2 text-xs">
+                      <span className="flex-1 truncate text-foreground/80">{f.name}</span>
+                      <span className="text-muted-foreground shrink-0 tabular-nums">{fmtBytes(f.size)}</span>
+                      <button
+                        type="button"
+                        onClick={() => setSolucaoAnexos(prev => prev.filter((_, i) => i !== idx))}
+                        className="text-muted-foreground hover:text-destructive text-lg leading-none shrink-0"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => { setSolucaoDialogOS(null); setPecasUtilizadas([]); setSolucaoPecasAvulsas([]); }}>Cancelar</Button>
+            <Button variant="outline" onClick={() => { setSolucaoDialogOS(null); setPecasUtilizadas([]); setSolucaoPecasAvulsas([]); setSolucaoAnexos([]); }}>Cancelar</Button>
             <Button onClick={registrarSolucao} disabled={savingSolucao}>
               {savingSolucao && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Enviar para Aprovação
