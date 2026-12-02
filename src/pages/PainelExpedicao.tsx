@@ -1,0 +1,510 @@
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { supabase } from '@/integrations/supabase/client';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { toast } from '@/hooks/use-toast';
+import { MarcaBadge } from '@/components/MarcaBadge';
+import { format } from 'date-fns';
+import { ptBR } from 'date-fns/locale';
+import { Loader2, Search, Truck, RefreshCw, AlertTriangle, CheckCircle2, RotateCcw } from 'lucide-react';
+
+// OPs concluídas a partir desta data entram na expedição
+const EXPEDICAO_INICIO = '2026-12-02';
+
+interface OrdemExp {
+  id: string;
+  produto: string;
+  marca: string | null;
+  lote: string;
+  data_conclusao: string | null;
+  quantidade: number | null;
+  quantidade_real: number | null;
+  motivo_reprovacao: string | null;
+}
+
+interface OrdemBaixada extends OrdemExp {
+  expedicao_baixada_em: string;
+  expedicao_baixada_por: string | null;
+}
+
+interface Props {
+  perfilNome: string;
+  papel: string;
+}
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+function formatEmbalagens(registros: any[]): string {
+  if (!registros || registros.length === 0) return 'sem registro de embalagens';
+  const totais = new Map<number, number>();
+  for (const reg of registros) {
+    const items: { qty: number; peso: number }[] = Array.isArray(reg.registro_producao) ? reg.registro_producao : [];
+    for (const item of items) {
+      const qty = Number(item.qty) || 0;
+      const peso = Number(item.peso) || 0;
+      if (qty > 0 && peso > 0) totais.set(peso, (totais.get(peso) ?? 0) + qty);
+    }
+  }
+  if (totais.size === 0) return 'sem registro de embalagens';
+  const partes = [...totais.entries()]
+    .sort((a, b) => b[0] - a[0])
+    .map(([peso, qty]) => `${qty} × ${peso} kg`);
+  const totalKg = [...totais.entries()].reduce((s, [peso, qty]) => s + peso * qty, 0);
+  return partes.join(' + ') + ` = ${totalKg} kg`;
+}
+
+function calcPesoFinal(op: OrdemExp, registros: any[]): string {
+  if (op.quantidade_real != null && op.quantidade_real > 0) return `${op.quantidade_real} kg`;
+  if (registros && registros.length > 0) {
+    let total = 0;
+    for (const reg of registros) {
+      const items: { qty: number; peso: number }[] = Array.isArray(reg.registro_producao) ? reg.registro_producao : [];
+      for (const item of items) total += (Number(item.qty) || 0) * (Number(item.peso) || 0);
+    }
+    if (total > 0) return `${total} kg`;
+  }
+  if (op.quantidade != null && op.quantidade > 0) return `${op.quantidade} kg`;
+  return '—';
+}
+
+function fmtData(iso: string | null) {
+  if (!iso) return '—';
+  try { return format(new Date(iso), "dd/MM/yyyy HH:mm", { locale: ptBR }); } catch { return '—'; }
+}
+
+// ── Componente ────────────────────────────────────────────────────────────────
+
+export default function PainelExpedicao({ perfilNome, papel }: Props) {
+  const [aba, setAba] = useState<'pendentes' | 'baixadas'>('pendentes');
+  const [ordens, setOrdens] = useState<OrdemExp[]>([]);
+  const [ordensBaixadas, setOrdensBaixadas] = useState<OrdemBaixada[]>([]);
+  const [registros, setRegistros] = useState<Record<string, any[]>>({});
+  const [loading, setLoading] = useState(true);
+  const [loadingBaixadas, setLoadingBaixadas] = useState(false);
+  const [busca, setBusca] = useState('');
+  const [buscaBaixadas, setBuscaBaixadas] = useState('');
+  const [confirmBaixar, setConfirmBaixar] = useState<OrdemExp | null>(null);
+  const [baixando, setBaixando] = useState<Set<string>>(new Set());
+  const [confirmDesfazer, setConfirmDesfazer] = useState<OrdemBaixada | null>(null);
+  const [desfazendo, setDesfazendo] = useState<Set<string>>(new Set());
+
+  const instanceId = useRef(`exp-${Math.random().toString(36).slice(2)}`);
+  const abaRef = useRef(aba);
+  useEffect(() => { abaRef.current = aba; }, [aba]);
+
+  const fetchPendentes = useCallback(async () => {
+    const { data, error } = await (supabase as any)
+      .from('ordens')
+      .select('id, produto, marca, lote, data_conclusao, quantidade, quantidade_real, motivo_reprovacao')
+      .eq('status', 'concluido')
+      .is('expedicao_baixada_em', null)
+      .or('eh_acerto.is.null,eh_acerto.eq.false')
+      .or('controla_estoque.is.null,controla_estoque.eq.true')
+      .gte('data_conclusao', EXPEDICAO_INICIO)
+      .order('data_conclusao', { ascending: true });
+
+    if (error) {
+      toast({ title: 'Erro ao carregar expedições pendentes', description: error.message, variant: 'destructive' });
+      setLoading(false);
+      return;
+    }
+
+    const ops: OrdemExp[] = data ?? [];
+    setOrdens(ops);
+
+    if (ops.length > 0) {
+      const ids = ops.map(o => o.id);
+      const { data: regData } = await (supabase as any)
+        .from('registros_diarios')
+        .select('id, ordem_id, registro_producao')
+        .in('ordem_id', ids);
+      const regMap: Record<string, any[]> = {};
+      (regData ?? []).forEach((r: any) => {
+        if (!regMap[r.ordem_id]) regMap[r.ordem_id] = [];
+        regMap[r.ordem_id].push(r);
+      });
+      setRegistros(regMap);
+    } else {
+      setRegistros({});
+    }
+
+    setLoading(false);
+  }, []);
+
+  const fetchBaixadas = useCallback(async () => {
+    setLoadingBaixadas(true);
+    const thirtyDaysAgo = new Date();
+    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+
+    const { data, error } = await (supabase as any)
+      .from('ordens')
+      .select('id, produto, marca, lote, data_conclusao, quantidade, quantidade_real, motivo_reprovacao, expedicao_baixada_em, expedicao_baixada_por')
+      .not('expedicao_baixada_em', 'is', null)
+      .gte('expedicao_baixada_em', thirtyDaysAgo.toISOString())
+      .order('expedicao_baixada_em', { ascending: false });
+
+    setLoadingBaixadas(false);
+    if (error) {
+      toast({ title: 'Erro ao carregar baixadas', description: error.message, variant: 'destructive' });
+      return;
+    }
+    setOrdensBaixadas(data ?? []);
+  }, []);
+
+  useEffect(() => { fetchPendentes(); }, [fetchPendentes]);
+
+  useEffect(() => {
+    if (aba === 'baixadas') fetchBaixadas();
+  }, [aba, fetchBaixadas]);
+
+  // Realtime com debounce de 1500 ms, filtrando por status=concluido
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const channel = (supabase as any)
+      .channel(`expedicao-realtime-${instanceId.current}`)
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'ordens',
+        filter: 'status=eq.concluido',
+      }, () => {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => {
+          fetchPendentes();
+          if (abaRef.current === 'baixadas') fetchBaixadas();
+        }, 1500);
+      })
+      .subscribe();
+    return () => {
+      if (timer) clearTimeout(timer);
+      (supabase as any).removeChannel(channel);
+    };
+  }, [fetchPendentes, fetchBaixadas]);
+
+  async function baixar(op: OrdemExp) {
+    setBaixando(prev => new Set(prev).add(op.id));
+    const { error } = await (supabase as any)
+      .from('ordens')
+      .update({
+        expedicao_baixada_em: new Date().toISOString(),
+        expedicao_baixada_por: perfilNome,
+      })
+      .eq('id', op.id);
+    setBaixando(prev => { const s = new Set(prev); s.delete(op.id); return s; });
+    if (error) {
+      toast({ title: 'Erro ao baixar OP', description: error.message, variant: 'destructive' });
+      return;
+    }
+    setOrdens(prev => prev.filter(o => o.id !== op.id));
+    toast({ title: `OP Lote ${op.lote} baixada com sucesso` });
+  }
+
+  async function desfazer(op: OrdemBaixada) {
+    setDesfazendo(prev => new Set(prev).add(op.id));
+    const { error } = await (supabase as any)
+      .from('ordens')
+      .update({ expedicao_baixada_em: null, expedicao_baixada_por: null })
+      .eq('id', op.id);
+    setDesfazendo(prev => { const s = new Set(prev); s.delete(op.id); return s; });
+    if (error) {
+      toast({ title: 'Erro ao desfazer baixa', description: error.message, variant: 'destructive' });
+      return;
+    }
+    setOrdensBaixadas(prev => prev.filter(o => o.id !== op.id));
+    toast({ title: `Baixa da OP Lote ${op.lote} desfeita` });
+    fetchPendentes();
+  }
+
+  const ordensFiltradas = ordens.filter(op => {
+    if (!busca.trim()) return true;
+    const q = busca.toLowerCase();
+    return op.lote.toLowerCase().includes(q) || op.produto.toLowerCase().includes(q);
+  });
+
+  const baixadasFiltradas = ordensBaixadas.filter(op => {
+    if (!buscaBaixadas.trim()) return true;
+    const q = buscaBaixadas.toLowerCase();
+    return op.lote.toLowerCase().includes(q) || op.produto.toLowerCase().includes(q);
+  });
+
+  return (
+    <div className="space-y-5">
+
+      {/* Header */}
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div className="flex items-center gap-3">
+          <Truck className="h-6 w-6 text-primary" />
+          <div>
+            <h2 className="text-xl font-bold">Expedição</h2>
+            <p className="text-sm text-muted-foreground">
+              {aba === 'pendentes'
+                ? `${ordens.length} OP${ordens.length !== 1 ? 's' : ''} pendente${ordens.length !== 1 ? 's' : ''} de baixa`
+                : `${ordensBaixadas.length} OP${ordensBaixadas.length !== 1 ? 's' : ''} baixada${ordensBaixadas.length !== 1 ? 's' : ''} nos últimos 30 dias`}
+            </p>
+          </div>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => aba === 'pendentes' ? fetchPendentes() : fetchBaixadas()}
+          className="gap-1.5"
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+          Atualizar
+        </Button>
+      </div>
+
+      {/* Abas */}
+      <div className="flex gap-1 border-b border-border">
+        {(['pendentes', 'baixadas'] as const).map(t => (
+          <button
+            key={t}
+            onClick={() => setAba(t)}
+            className={`px-5 py-2.5 text-sm font-semibold border-b-2 transition-colors -mb-px ${
+              aba === t
+                ? 'border-primary text-primary'
+                : 'border-transparent text-muted-foreground hover:text-foreground hover:border-foreground/30'
+            }`}
+          >
+            {t === 'pendentes' ? 'Pendentes' : 'Baixadas'}
+            {t === 'pendentes' && ordens.length > 0 && (
+              <span className="ml-1.5 inline-flex items-center justify-center rounded-full bg-primary/15 px-1.5 py-0.5 text-xs font-bold text-primary tabular-nums">
+                {ordens.length}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {/* ── ABA: PENDENTES ── */}
+      {aba === 'pendentes' && (
+        <div className="space-y-4">
+          <div className="relative max-w-sm">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input
+              value={busca}
+              onChange={e => setBusca(e.target.value)}
+              placeholder="Buscar por lote ou produto..."
+              className="pl-9"
+            />
+          </div>
+
+          {loading ? (
+            <div className="flex items-center justify-center h-48">
+              <Loader2 className="h-7 w-7 animate-spin text-primary" />
+            </div>
+          ) : ordensFiltradas.length === 0 ? (
+            <div className="rounded-lg border bg-card py-14 text-center space-y-2">
+              <CheckCircle2 className="h-9 w-9 text-green-500 mx-auto" />
+              <p className="text-muted-foreground text-sm font-medium">
+                {busca ? 'Nenhuma OP encontrada.' : 'Tudo certo — nenhuma OP pendente de expedição.'}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {ordensFiltradas.map(op => {
+                const regs = registros[op.id] ?? [];
+                const reprovada = !!op.motivo_reprovacao;
+                return (
+                  <div
+                    key={op.id}
+                    className={`rounded-xl border bg-card p-4 space-y-3 shadow-sm ${
+                      reprovada ? 'border-amber-300 dark:border-amber-700' : 'border-border'
+                    }`}
+                  >
+                    {/* Aviso de reprovada contando volume */}
+                    {reprovada && (
+                      <div className="flex items-start gap-2 rounded-md bg-amber-50 border border-amber-200 dark:bg-amber-950/30 dark:border-amber-800 px-3 py-2.5">
+                        <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                        <div className="space-y-0.5">
+                          <p className="text-xs font-bold text-amber-700 dark:text-amber-400">
+                            Questionar qualidade sobre entrar no semiacabado
+                          </p>
+                          <p className="text-xs text-amber-600 dark:text-amber-500">{op.motivo_reprovacao}</p>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Dados da OP */}
+                    <div className="flex items-start justify-between gap-3 flex-wrap">
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {op.marca && <MarcaBadge marca={op.marca} />}
+                          <span className="font-bold text-sm">{op.produto}</span>
+                          <span className="text-xs font-mono text-muted-foreground">Lote {op.lote}</span>
+                        </div>
+                        <div className="flex items-center gap-4 text-xs text-muted-foreground flex-wrap">
+                          <span>
+                            Liberada em:{' '}
+                            <span className="font-medium text-foreground">{fmtData(op.data_conclusao)}</span>
+                          </span>
+                          <span>
+                            Peso final:{' '}
+                            <span className="font-medium text-foreground">{calcPesoFinal(op, regs)}</span>
+                          </span>
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          Embalagens:{' '}
+                          <span className="text-foreground">{formatEmbalagens(regs)}</span>
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        onClick={() => setConfirmBaixar(op)}
+                        disabled={baixando.has(op.id)}
+                        className="shrink-0 gap-1.5 bg-green-600 hover:bg-green-700 text-white"
+                      >
+                        {baixando.has(op.id)
+                          ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          : <CheckCircle2 className="h-3.5 w-3.5" />}
+                        Baixar
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── ABA: BAIXADAS ── */}
+      {aba === 'baixadas' && (
+        <div className="space-y-4">
+          <div className="relative max-w-sm">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input
+              value={buscaBaixadas}
+              onChange={e => setBuscaBaixadas(e.target.value)}
+              placeholder="Buscar por lote ou produto..."
+              className="pl-9"
+            />
+          </div>
+
+          {loadingBaixadas ? (
+            <div className="flex items-center justify-center h-48">
+              <Loader2 className="h-7 w-7 animate-spin text-primary" />
+            </div>
+          ) : baixadasFiltradas.length === 0 ? (
+            <div className="rounded-lg border bg-card py-12 text-center text-muted-foreground text-sm">
+              {buscaBaixadas ? 'Nenhuma OP encontrada.' : 'Nenhuma OP baixada nos últimos 30 dias.'}
+            </div>
+          ) : (
+            <div className="rounded-xl border overflow-hidden">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-muted/50 border-b">
+                    <th className="text-left px-4 py-2.5 font-semibold text-xs uppercase tracking-wide text-muted-foreground">Produto</th>
+                    <th className="text-left px-4 py-2.5 font-semibold text-xs uppercase tracking-wide text-muted-foreground w-24">Lote</th>
+                    <th className="text-left px-4 py-2.5 font-semibold text-xs uppercase tracking-wide text-muted-foreground w-40">Baixada em</th>
+                    <th className="text-left px-4 py-2.5 font-semibold text-xs uppercase tracking-wide text-muted-foreground w-36">Por</th>
+                    {papel === 'gestor' && <th className="px-4 py-2.5 w-24" />}
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {baixadasFiltradas.map(op => (
+                    <tr key={op.id} className="hover:bg-muted/30 transition-colors">
+                      <td className="px-4 py-2.5">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {op.marca && <MarcaBadge marca={op.marca} />}
+                          <span className="font-medium">{op.produto}</span>
+                          {op.motivo_reprovacao && (
+                            <AlertTriangle className="h-3.5 w-3.5 text-amber-500 shrink-0" title={`Reprovada: ${op.motivo_reprovacao}`} />
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-2.5 font-mono text-muted-foreground">{op.lote}</td>
+                      <td className="px-4 py-2.5 text-muted-foreground tabular-nums">{fmtData(op.expedicao_baixada_em)}</td>
+                      <td className="px-4 py-2.5 text-muted-foreground">{op.expedicao_baixada_por ?? '—'}</td>
+                      {papel === 'gestor' && (
+                        <td className="px-4 py-2.5">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setConfirmDesfazer(op)}
+                            disabled={desfazendo.has(op.id)}
+                            className="h-7 text-xs text-muted-foreground hover:text-destructive gap-1"
+                          >
+                            {desfazendo.has(op.id)
+                              ? <Loader2 className="h-3 w-3 animate-spin" />
+                              : <RotateCcw className="h-3 w-3" />}
+                            Desfazer
+                          </Button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── Dialog: Confirmar Baixa ── */}
+      <AlertDialog open={!!confirmBaixar} onOpenChange={o => { if (!o) setConfirmBaixar(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Confirmar baixa no TID</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-3">
+                {confirmBaixar?.motivo_reprovacao && (
+                  <div className="flex items-start gap-2 rounded-md bg-amber-50 border border-amber-200 dark:bg-amber-950/30 dark:border-amber-800 px-3 py-2.5">
+                    <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-bold text-amber-700 dark:text-amber-400">
+                        Questionar qualidade sobre entrar no semiacabado
+                      </p>
+                      <p className="text-xs text-amber-600 dark:text-amber-500">{confirmBaixar.motivo_reprovacao}</p>
+                    </div>
+                  </div>
+                )}
+                <p className="text-sm">
+                  Confirma que a OP{' '}
+                  <strong>Lote {confirmBaixar?.lote}</strong>{' '}
+                  — {confirmBaixar?.produto} foi baixada no TID?
+                </p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => { if (confirmBaixar) baixar(confirmBaixar); setConfirmBaixar(null); }}
+              className="bg-green-600 hover:bg-green-700 text-white"
+            >
+              Confirmar Baixa
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* ── Dialog: Confirmar Desfazer ── */}
+      <AlertDialog open={!!confirmDesfazer} onOpenChange={o => { if (!o) setConfirmDesfazer(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Desfazer baixa</AlertDialogTitle>
+            <AlertDialogDescription>
+              Desfazer a baixa da OP <strong>Lote {confirmDesfazer?.lote}</strong>?
+              Ela voltará para a lista de pendentes.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => { if (confirmDesfazer) desfazer(confirmDesfazer); setConfirmDesfazer(null); }}
+              className="bg-destructive hover:bg-destructive/90 text-destructive-foreground"
+            >
+              Desfazer
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+    </div>
+  );
+}
