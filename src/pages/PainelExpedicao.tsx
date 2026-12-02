@@ -2,15 +2,19 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import {
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
+} from '@/components/ui/dialog';
 import { toast } from '@/hooks/use-toast';
 import { MarcaBadge } from '@/components/MarcaBadge';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { Loader2, Search, Truck, RefreshCw, AlertTriangle, CheckCircle2, RotateCcw } from 'lucide-react';
+import { Loader2, Search, Truck, RefreshCw, AlertTriangle, CheckCircle2, RotateCcw, Undo2 } from 'lucide-react';
 
 // OPs concluídas a partir desta data entram na expedição
 const EXPEDICAO_INICIO = '2026-12-02';
@@ -91,6 +95,9 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
   const [baixando, setBaixando] = useState<Set<string>>(new Set());
   const [confirmDesfazer, setConfirmDesfazer] = useState<OrdemBaixada | null>(null);
   const [desfazendo, setDesfazendo] = useState<Set<string>>(new Set());
+  const [confirmDevolver, setConfirmDevolver] = useState<OrdemExp | null>(null);
+  const [motivoDevolver, setMotivoDevolver] = useState('');
+  const [devolvendo, setDevolvendo] = useState(false);
 
   const instanceId = useRef(`exp-${Math.random().toString(36).slice(2)}`);
   const abaRef = useRef(aba);
@@ -217,6 +224,39 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
     setOrdensBaixadas(prev => prev.filter(o => o.id !== op.id));
     toast({ title: `Baixa da OP Lote ${op.lote} desfeita` });
     fetchPendentes();
+  }
+
+  async function devolverParaLiberacao(op: OrdemExp) {
+    setDevolvendo(true);
+    try {
+      const { estornarEstoqueOP } = await import('@/lib/estoqueUtils');
+      await estornarEstoqueOP(op.id, perfilNome, motivoDevolver);
+    } catch (err) {
+      toast({ title: 'Erro no estorno', description: String(err), variant: 'destructive' });
+      setDevolvendo(false);
+      return;
+    }
+    const { error } = await (supabase as any)
+      .from('ordens')
+      .update({ status: 'aguardando_liberacao', data_conclusao: null, expedicao_baixada_em: null, expedicao_baixada_por: null })
+      .eq('id', op.id);
+    if (error) {
+      toast({ title: 'Erro ao atualizar status', description: error.message, variant: 'destructive' });
+      setDevolvendo(false);
+      return;
+    }
+    await (supabase as any).from('historico').insert({
+      ordem_id: op.id,
+      status_anterior: 'concluido',
+      status_novo: 'aguardando_liberacao',
+      obs: `Devolvida pela expedição: ${motivoDevolver}`,
+      criado_por: perfilNome,
+    });
+    setOrdens(prev => prev.filter(o => o.id !== op.id));
+    toast({ title: `OP Lote ${op.lote} devolvida para liberação e matéria-prima estornada` });
+    setConfirmDevolver(null);
+    setMotivoDevolver('');
+    setDevolvendo(false);
   }
 
   const ordensFiltradas = ordens.filter(op => {
@@ -373,17 +413,30 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
                         })()}
                       </div>
 
-                      <Button
-                        size="sm"
-                        onClick={() => setConfirmBaixar(op)}
-                        disabled={baixando.has(op.id)}
-                        className="shrink-0 gap-1.5 bg-green-600 hover:bg-green-700 text-white"
-                      >
-                        {baixando.has(op.id)
-                          ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          : <CheckCircle2 className="h-3.5 w-3.5" />}
-                        Baixar
-                      </Button>
+                      <div className="flex flex-col gap-2 shrink-0">
+                        <Button
+                          size="sm"
+                          onClick={() => setConfirmBaixar(op)}
+                          disabled={baixando.has(op.id)}
+                          className="gap-1.5 bg-green-600 hover:bg-green-700 text-white"
+                        >
+                          {baixando.has(op.id)
+                            ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            : <CheckCircle2 className="h-3.5 w-3.5" />}
+                          Baixar
+                        </Button>
+                        {papel === 'gestor' && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => { setConfirmDevolver(op); setMotivoDevolver(''); }}
+                            className="gap-1.5 text-destructive border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
+                          >
+                            <Undo2 className="h-3.5 w-3.5" />
+                            Devolver
+                          </Button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );
@@ -525,6 +578,41 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* ── Dialog: Devolver para liberação ── */}
+      <Dialog open={!!confirmDevolver} onOpenChange={o => { if (!o) { setConfirmDevolver(null); setMotivoDevolver(''); } }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Devolver para liberação</DialogTitle>
+            <DialogDescription>
+              A OP <strong>Lote {confirmDevolver?.lote}</strong> voltará para a Liberação e a matéria-prima baixada será estornada no estoque. Informe o motivo para confirmar.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="py-2">
+            <Textarea
+              value={motivoDevolver}
+              onChange={e => setMotivoDevolver(e.target.value)}
+              placeholder="Motivo da devolução..."
+              className="resize-none"
+              rows={3}
+              autoFocus
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => { setConfirmDevolver(null); setMotivoDevolver(''); }}>
+              Cancelar
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={!motivoDevolver.trim() || devolvendo}
+              onClick={() => { if (confirmDevolver) devolverParaLiberacao(confirmDevolver); }}
+            >
+              {devolvendo ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
+              Confirmar devolução
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
     </div>
   );

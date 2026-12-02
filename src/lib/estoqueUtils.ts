@@ -329,6 +329,7 @@ export async function ajustarEstoqueOP(
 export async function estornarEstoqueOP(
   ordemId: string,
   criadoPor?: string,
+  motivo?: string,
 ): Promise<void> {
   if (!(await opControlaEstoque(ordemId))) return;
 
@@ -373,7 +374,9 @@ export async function estornarEstoqueOP(
       cod_tid: cod, materia_prima: rep.materia_prima, tipo: 'estorno',
       quantidade_kg: qtyRestaurar, saldo_apos: novoSaldo,
       ordem_id: ordemId, ordem_lote: ordemLote,
-      observacao: `Estorno — OP excluída (Lote ${ordemLote})`,
+      observacao: motivo
+        ? `Estorno — OP devolvida para liberação: ${motivo} (Lote ${ordemLote})`
+        : `Estorno — OP excluída (Lote ${ordemLote})`,
       criado_por: criadoPor ?? null,
     });
   }
