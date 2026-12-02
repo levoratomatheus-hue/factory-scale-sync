@@ -25,7 +25,7 @@ export default function PainelMistura() {
 
   const sorted = useMemo(() => sortOrdens(ordens), [ordens]);
   const emMistura = useMemo(() => sorted.find((o) => o.status === "em_mistura") ?? null, [sorted]);
-  const aguardando = useMemo(() => sorted.filter((o) => o.status === "aguardando_mistura"), [sorted]);
+  const fila = useMemo(() => sorted.filter((o) => o.status !== "em_mistura"), [sorted]);
 
   const { itens: formulaItens, loading: loadingFormula, error: formulaError } = useFormula(
     hasCustom ? null : (emMistura?.formula_id ?? null),
@@ -75,12 +75,23 @@ export default function PainelMistura() {
   }, [emMistura?.id]);
 
   const fetchOrdens = useCallback(async () => {
-    const { data } = await supabase
-      .from("ordens")
-      .select("id, produto, lote, quantidade, status, posicao, linha, formula_id, tamanho_batelada, obs, marca, requer_mistura, balanca")
-      .in("status", ["aguardando_mistura", "em_mistura"])
-      .order("posicao", { ascending: true, nullsFirst: false });
-    if (data) setOrdens(data);
+    const [q1, q2] = await Promise.all([
+      supabase
+        .from("ordens")
+        .select("id, produto, lote, quantidade, status, posicao, linha, formula_id, tamanho_batelada, obs, orientacoes, marca, requer_mistura, balanca, bateladas_feitas")
+        .in("status", ["aguardando_mistura", "em_mistura"])
+        .order("posicao", { ascending: true, nullsFirst: false }),
+      supabase
+        .from("ordens")
+        .select("id, produto, lote, quantidade, status, posicao, linha, formula_id, tamanho_batelada, obs, orientacoes, marca, requer_mistura, balanca, bateladas_feitas")
+        .in("status", ["pendente", "em_pesagem"])
+        .eq("requer_mistura", true)
+        .order("posicao", { ascending: true, nullsFirst: false }),
+    ]);
+    const pesando = (q2.data ?? []).filter(
+      (o: any) => o.status === "em_pesagem" || (o.bateladas_feitas ?? 0) > 0
+    );
+    setOrdens([...(q1.data ?? []), ...pesando]);
     setLoading(false);
   }, []);
 
@@ -321,37 +332,96 @@ export default function PainelMistura() {
         </div>
       )}
 
-      {/* Fila aguardando mistura */}
-      {aguardando.length > 0 && (
+      {/* Fila */}
+      {fila.length > 0 && (
         <div className="max-w-2xl mx-auto w-full">
           <h2 className="text-sm font-semibold text-muted-foreground mb-3">
-            Aguardando mistura ({aguardando.length})
+            Fila ({fila.length})
           </h2>
           <div className="space-y-2">
-            {aguardando.map((ordem, i) => (
-              <div key={ordem.id} className="bg-card rounded-lg border p-3 flex items-center gap-3">
-                <div className="flex items-center justify-center h-8 w-8 rounded-full bg-status-mixing-bg text-status-mixing font-bold text-sm shrink-0">
-                  {i + 1}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-medium truncate">{ordem.produto}</div>
-                  <div className="text-xs text-muted-foreground flex items-center gap-1.5 flex-wrap">
-                    Lote {ordem.lote} · {formatKg(ordem.quantidade)} kg · Linha {ordem.linha}
-                    <MarcaBadge marca={ordem.marca} size="sm" />
+            {fila.map((ordem, i) => {
+              const pesando = ordem.status === "pendente" || ordem.status === "em_pesagem";
+              const obsItems = parseObsItems(ordem.obs ?? null);
+              const hasObs = !!ordem.obs;
+              return (
+                <div
+                  key={ordem.id}
+                  className={`bg-card rounded-lg border p-3 space-y-2.5 ${pesando ? "border-amber-200 dark:border-amber-800/50" : ""}`}
+                >
+                  {/* Linha principal */}
+                  <div className="flex items-center gap-3">
+                    <div className="flex items-center justify-center h-8 w-8 rounded-full bg-status-mixing-bg text-status-mixing font-bold text-sm shrink-0">
+                      {i + 1}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-medium">{ordem.produto}</span>
+                        <MarcaBadge marca={ordem.marca} size="sm" />
+                        {pesando ? (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400 uppercase tracking-wide">
+                            Pesando
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-400 uppercase tracking-wide">
+                            Carga completa pesada
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-muted-foreground">
+                        Lote {ordem.lote} · {formatKg(ordem.quantidade)} kg{ordem.linha ? ` · Linha ${ordem.linha}` : ""}
+                      </div>
+                    </div>
+                    {pesando ? (
+                      <Button variant="outline" disabled className="shrink-0 h-8 px-2 text-xs text-muted-foreground">
+                        Aguardando pesagem
+                      </Button>
+                    ) : !emMistura ? (
+                      <Button
+                        variant="outline"
+                        onClick={() => iniciarMistura(ordem)}
+                        className="shrink-0 min-h-[44px] sm:min-h-0 sm:h-8 px-3 text-sm"
+                      >
+                        <Play className="h-4 w-4 sm:h-3 sm:w-3 mr-1.5 sm:mr-1" />
+                        Iniciar
+                      </Button>
+                    ) : null}
                   </div>
+
+                  {/* Adições para mistura */}
+                  {hasObs && (
+                    <div className="ml-11 flex overflow-hidden rounded-lg border border-border">
+                      <div className="w-1 shrink-0 bg-amber-400 dark:bg-amber-500 rounded-l-lg" />
+                      <div className="px-3 py-2 space-y-1.5">
+                        <p className="flex items-center gap-1 text-[11px] font-medium tracking-widest uppercase text-amber-600 dark:text-amber-400">
+                          <FlaskConical className="h-3 w-3 shrink-0" />
+                          Adições para Mistura
+                        </p>
+                        {obsItems ? (
+                          <ul className="space-y-0.5">
+                            {obsItems.map((item, j) => (
+                              <li key={j} className="flex items-baseline gap-2 text-sm">
+                                <span className="font-medium text-amber-500 dark:text-amber-400">{item.qty}×</span>
+                                <span className="text-foreground">{item.mp}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="text-sm text-foreground whitespace-pre-wrap">{ordem.obs}</p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Orientações */}
+                  {ordem.orientacoes && (
+                    <div className="ml-11 rounded-lg border-2 border-green-700 bg-green-600 px-3 py-2 space-y-1 shadow-md">
+                      <p className="text-xs font-extrabold text-white uppercase tracking-widest">📋 Orientações</p>
+                      <p className="text-sm font-bold text-white whitespace-pre-wrap">{ordem.orientacoes}</p>
+                    </div>
+                  )}
                 </div>
-                {!emMistura && (
-                  <Button
-                    variant="outline"
-                    onClick={() => iniciarMistura(ordem)}
-                    className="shrink-0 min-h-[44px] sm:min-h-0 sm:h-8 px-3 text-sm"
-                  >
-                    <Play className="h-4 w-4 sm:h-3 sm:w-3 mr-1.5 sm:mr-1" />
-                    Iniciar
-                  </Button>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
