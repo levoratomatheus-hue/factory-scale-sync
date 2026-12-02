@@ -363,8 +363,8 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
                                   <span className="font-bold text-foreground">{l.peso} kg</span>
                                 </p>
                               ))}
-                              <p className="pl-2 pt-0.5 border-t border-border mt-1 font-semibold text-foreground">
-                                = {totalKg} kg total
+                              <p className="pl-2 pt-1 mt-1 border-t border-green-200 dark:border-green-900 font-bold text-green-700 dark:text-green-400">
+                                Total: {totalKg} kg
                               </p>
                             </div>
                           ) : (
