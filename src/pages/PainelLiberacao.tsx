@@ -109,7 +109,7 @@ export default function PainelLiberacao() {
   const fetchOrdens = async () => {
     const { data } = await supabase
       .from("ordens")
-      .select("id, produto, lote, quantidade, status, posicao, linha, balanca, data_programacao, marca, hora_inicio, hora_fim, obs_linha, obs, motivo_reprovacao, formula_id, data_reprovacao, reaproveitamento_id, eh_acerto, acerto_lote, acerto_formula_id, tamanho_batelada")
+      .select("id, produto, lote, quantidade, quantidade_real, data_conclusao, status, posicao, linha, balanca, data_programacao, marca, hora_inicio, hora_fim, obs_linha, obs, motivo_reprovacao, formula_id, data_reprovacao, reaproveitamento_id, eh_acerto, acerto_lote, acerto_formula_id, tamanho_batelada")
       .eq("status", "aguardando_liberacao")
       .order("posicao", { ascending: true, nullsFirst: false });
 
@@ -1153,19 +1153,53 @@ export default function PainelLiberacao() {
                     size="sm"
                     variant="outline"
                     className="border-gray-300 text-gray-700 hover:bg-gray-50"
+                    onClick={async () => {
+                      const regs = registrosPorOrdem[ordem.id] ?? [];
+                      // Peso: quantidade_real → soma dos registros → quantidade
+                      let peso: number = ordem.quantidade_real ?? 0;
+                      if (!peso || peso <= 0) {
+                        const fromRegs = calcQtdFromRegistros(regs);
+                        peso = fromRegs ?? (ordem.quantidade ?? 0);
+                      }
+                      // Data de fabricação: último registro diário → data_conclusao → hoje
+                      const ultimoReg = regs.length > 0 ? regs[regs.length - 1] : null;
+                      const dataProd = ultimoReg?.data
+                        ? new Date(ultimoReg.data + 'T12:00:00').toLocaleDateString('pt-BR')
+                        : ordem.data_conclusao
+                        ? new Date(ordem.data_conclusao).toLocaleDateString('pt-BR')
+                        : new Date().toLocaleDateString('pt-BR');
+                      const { imprimirEtiquetaLiberacao } = await import('@/lib/printEtiqueta');
+                      imprimirEtiquetaLiberacao({
+                        produto: ordem.produto,
+                        marca: ordem.marca,
+                        lote: ordem.lote,
+                        formulaId: ordem.formula_id,
+                        quantidade: peso,
+                        dataProd,
+                      });
+                    }}
+                  >
+                    <Printer className="mr-1 h-4 w-4" />
+                    Imprimir Etiqueta
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="text-muted-foreground hover:text-foreground px-2"
+                    title="Etiqueta ZPL (Zebra)"
                     onClick={() => {
                       setZplCopiado(false);
                       setZplAtivo(gerarZplLiberacao({
                         produto: ordem.produto,
                         lote: ordem.lote,
                         formula_id: ordem.formula_id,
-                        data_conclusao: null,
+                        data_conclusao: ordem.data_conclusao ?? null,
                         registros: registrosPorOrdem[ordem.id] ?? [],
                       }));
                     }}
                   >
-                    <Printer className="mr-1 h-4 w-4" />
-                    Imprimir Etiqueta
+                    <Printer className="h-3.5 w-3.5" />
+                    <span className="ml-1 text-xs">ZPL</span>
                   </Button>
                   <Button
                     size="sm"
