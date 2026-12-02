@@ -38,8 +38,12 @@ interface Props {
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-function formatEmbalagens(registros: any[]): string {
-  if (!registros || registros.length === 0) return 'sem registro de embalagens';
+interface EmbalagemLinha {
+  peso: number;
+  qty: number;
+}
+
+function calcEmbalagens(registros: any[]): EmbalagemLinha[] {
   const totais = new Map<number, number>();
   for (const reg of registros) {
     const items: { qty: number; peso: number }[] = Array.isArray(reg.registro_producao) ? reg.registro_producao : [];
@@ -49,12 +53,9 @@ function formatEmbalagens(registros: any[]): string {
       if (qty > 0 && peso > 0) totais.set(peso, (totais.get(peso) ?? 0) + qty);
     }
   }
-  if (totais.size === 0) return 'sem registro de embalagens';
-  const partes = [...totais.entries()]
+  return [...totais.entries()]
     .sort((a, b) => b[0] - a[0])
-    .map(([peso, qty]) => `${qty} × ${peso} kg`);
-  const totalKg = [...totais.entries()].reduce((s, [peso, qty]) => s + peso * qty, 0);
-  return partes.join(' + ') + ` = ${totalKg} kg`;
+    .map(([peso, qty]) => ({ peso, qty }));
 }
 
 function calcPesoFinal(op: OrdemExp, registros: any[]): string {
@@ -67,7 +68,6 @@ function calcPesoFinal(op: OrdemExp, registros: any[]): string {
     }
     if (total > 0) return `${total} kg`;
   }
-  if (op.quantidade != null && op.quantidade > 0) return `${op.quantidade} kg`;
   return '—';
 }
 
@@ -330,28 +330,49 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
                     )}
 
                     {/* Dados da OP */}
-                    <div className="flex items-start justify-between gap-3 flex-wrap">
-                      <div className="space-y-1.5 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          {op.marca && <MarcaBadge marca={op.marca} />}
-                          <span className="font-bold text-sm">{op.produto}</span>
-                          <span className="text-xs font-mono text-muted-foreground">Lote {op.lote}</span>
+                    <div className="flex items-start justify-between gap-4 flex-wrap">
+                      <div className="space-y-2 min-w-0 flex-1">
+
+                        {/* Lote em destaque + produto */}
+                        <div className="flex items-center gap-3 flex-wrap">
+                          <div className="flex flex-col items-center leading-none bg-primary/10 border border-primary/20 rounded-lg px-3 py-1.5 shrink-0">
+                            <span className="text-[10px] font-semibold uppercase tracking-widest text-primary/70">Lote</span>
+                            <span className="text-2xl font-black tracking-tight text-primary tabular-nums">{op.lote}</span>
+                          </div>
+                          <div className="space-y-0.5 min-w-0">
+                            {op.marca && <MarcaBadge marca={op.marca} />}
+                            <p className="font-bold text-base leading-tight">{op.produto}</p>
+                            <p className="text-xs text-muted-foreground">
+                              Liberada em{' '}
+                              <span className="font-medium text-foreground">{fmtData(op.data_conclusao)}</span>
+                            </p>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-4 text-xs text-muted-foreground flex-wrap">
-                          <span>
-                            Liberada em:{' '}
-                            <span className="font-medium text-foreground">{fmtData(op.data_conclusao)}</span>
-                          </span>
-                          <span>
-                            Peso final:{' '}
-                            <span className="font-medium text-foreground">{calcPesoFinal(op, regs)}</span>
-                          </span>
-                        </div>
-                        <p className="text-xs text-muted-foreground">
-                          Embalagens:{' '}
-                          <span className="text-foreground">{formatEmbalagens(regs)}</span>
-                        </p>
+
+                        {/* Embalagens empilhadas */}
+                        {(() => {
+                          const linhas = calcEmbalagens(regs);
+                          const totalKg = linhas.reduce((s, l) => s + l.qty * l.peso, 0);
+                          return linhas.length > 0 ? (
+                            <div className="text-xs space-y-0.5">
+                              <p className="text-muted-foreground font-medium mb-1">Embalagens:</p>
+                              {linhas.map(l => (
+                                <p key={l.peso} className="font-mono pl-2">
+                                  <span className="font-bold text-foreground">{l.qty}</span>
+                                  <span className="text-muted-foreground"> × </span>
+                                  <span className="font-bold text-foreground">{l.peso} kg</span>
+                                </p>
+                              ))}
+                              <p className="pl-2 pt-0.5 border-t border-border mt-1 font-semibold text-foreground">
+                                = {totalKg} kg total
+                              </p>
+                            </div>
+                          ) : (
+                            <p className="text-xs text-muted-foreground italic">Sem registro de embalagens</p>
+                          );
+                        })()}
                       </div>
+
                       <Button
                         size="sm"
                         onClick={() => setConfirmBaixar(op)}
