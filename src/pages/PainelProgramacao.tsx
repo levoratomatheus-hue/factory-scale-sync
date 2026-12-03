@@ -5,7 +5,7 @@ import { ptBR } from "date-fns/locale";
 import { supabase } from "@/integrations/supabase/client";
 import { estornarEstoqueOP, ajustarEstoqueOP, baixarEstoqueOP } from "@/lib/estoqueUtils";
 import { StatusBadge } from "@/components/StatusBadge";
-import { GripVertical, Loader2, CalendarDays, ArrowRightLeft, Pencil, Trash2, Undo2, CheckCircle2, AlertTriangle, CalendarCheck2, Clock, FlaskConical, Lock, LockOpen, BookOpen, CalendarRange, PauseCircle, Plus, X, ShoppingCart, Package, MoreVertical, ChevronDown, Info, RefreshCw, RotateCcw } from "lucide-react";
+import { GripVertical, Loader2, CalendarDays, ArrowRightLeft, Pencil, Trash2, Undo2, CheckCircle2, AlertTriangle, CalendarCheck2, Clock, FlaskConical, Lock, LockOpen, BookOpen, CalendarRange, PauseCircle, Plus, X, ShoppingCart, Package, MoreVertical, ChevronDown, Info, RefreshCw, RotateCcw, Shuffle } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -58,6 +58,8 @@ interface Ordem {
   motivo_reprovacao: string | null;
   data_reprovacao: string | null;
   tipo_op: string | null;
+  linha_iniciada: boolean | null;
+  liberada_linha: boolean | null;
 }
 
 interface NotaProgramacao {
@@ -353,6 +355,7 @@ const SortableCard = memo(function SortableCard({
   onAddParada,
   onToggleDestino,
   onVoltarParaPesagem,
+  onEnviarParaMistura,
   isMobile,
 }: {
   ordem: Ordem;
@@ -374,6 +377,7 @@ const SortableCard = memo(function SortableCard({
   onAddParada: (ordem: Ordem) => void;
   onToggleDestino: (ordem: Ordem) => void;
   onVoltarParaPesagem: (ordem: Ordem) => void;
+  onEnviarParaMistura: (ordem: Ordem) => void;
   isMobile?: boolean;
 }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -567,6 +571,7 @@ const SortableCard = memo(function SortableCard({
                 {(ordem.status === "em_linha" || ordem.status === "aguardando_linha") && <button onClick={(e) => { e.stopPropagation(); onForcarConclusao(ordem); }} className="text-muted-foreground/50 hover:text-green-600" title="Forçar Conclusão"><CheckCircle2 className="h-3.5 w-3.5" /></button>}
                 {["aguardando_mistura", "em_mistura", "aguardando_linha"].includes(ordem.status) && <button onClick={(e) => { e.stopPropagation(); onVoltarParaPesagem(ordem); }} className="text-muted-foreground/50 hover:text-orange-500" title="Voltar para pesagem"><RotateCcw className="h-3.5 w-3.5" /></button>}
                 {ordem.status === "em_linha" && <button onClick={(e) => { e.stopPropagation(); onVoltarFila(ordem); }} className="text-muted-foreground/50 hover:text-amber-600" title="Voltar para Fila"><Undo2 className="h-3.5 w-3.5" /></button>}
+                {!ordem.requer_mistura && ["pendente", "em_pesagem", "aguardando_linha"].includes(ordem.status) && !ordem.linha_iniciada && <button onClick={(e) => { e.stopPropagation(); onEnviarParaMistura(ordem); }} className="text-muted-foreground/50 hover:text-teal-600" title="Enviar para mistura"><Shuffle className="h-3.5 w-3.5" /></button>}
                 {ordem.formula_id && <button onClick={(e) => { e.stopPropagation(); onDblClick(ordem); }} className="text-muted-foreground/50 hover:text-primary" title="Ver fórmula"><BookOpen className="h-3.5 w-3.5" /></button>}
                 <button onClick={(e) => { e.stopPropagation(); onLab(ordem); }} className={ordem.obs_laboratorio ? "text-violet-500 hover:text-violet-600" : "text-muted-foreground/50 hover:text-violet-500"} title="Lab"><FlaskConical className="h-3.5 w-3.5" /></button>
                 <button onClick={(e) => { e.stopPropagation(); onAddParada(ordem); }} className="text-muted-foreground/50 hover:text-amber-600" title="Parada"><PauseCircle className="h-3.5 w-3.5" /></button>
@@ -591,6 +596,7 @@ const SortableCard = memo(function SortableCard({
                   ] : []),
                   ...(["aguardando_mistura", "em_mistura", "aguardando_linha"].includes(ordem.status) ? [{ icon: RotateCcw, label: 'Voltar Pesagem', color: 'text-orange-500', action: () => { onVoltarParaPesagem(ordem); setAcoesAbertas(false); } }] : []),
                   ...(ordem.status === "em_linha" ? [{ icon: Undo2, label: 'Voltar Fila', color: 'text-amber-600', action: () => { onVoltarFila(ordem); setAcoesAbertas(false); } }] : []),
+                  ...(!ordem.requer_mistura && ["pendente", "em_pesagem", "aguardando_linha"].includes(ordem.status) && !ordem.linha_iniciada ? [{ icon: Shuffle, label: 'p/ Mistura', color: 'text-teal-600', action: () => { onEnviarParaMistura(ordem); setAcoesAbertas(false); } }] : []),
                   ...(ordem.formula_id    ? [{ icon: BookOpen, label: 'Fórmula', color: 'text-primary', action: () => { onDblClick(ordem); setAcoesAbertas(false); } }] : []),
                   { icon: ordem.tipo_op === 'estoque' ? Package : ShoppingCart, label: ordem.tipo_op === 'estoque' ? 'Estoque' : 'Venda', color: ordem.tipo_op === 'estoque' ? 'text-purple-600' : 'text-blue-600', action: () => { onToggleDestino(ordem); setAcoesAbertas(false); } },
                   { icon: FlaskConical,   label: 'Lab',         color: ordem.obs_laboratorio ? 'text-violet-600' : 'text-muted-foreground', action: () => { onLab(ordem);      setAcoesAbertas(false); } },
@@ -632,6 +638,7 @@ const LinhaColumn = memo(function LinhaColumn({
   onAddParada,
   onToggleDestino,
   onVoltarParaPesagem,
+  onEnviarParaMistura,
   isMobile,
 }: {
   linha: number;
@@ -654,6 +661,7 @@ const LinhaColumn = memo(function LinhaColumn({
   onAddParada: (ordem: Ordem) => void;
   onToggleDestino: (ordem: Ordem) => void;
   onVoltarParaPesagem: (ordem: Ordem) => void;
+  onEnviarParaMistura: (ordem: Ordem) => void;
   isMobile?: boolean;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: `linha-${linha}` });
@@ -695,7 +703,7 @@ const LinhaColumn = memo(function LinhaColumn({
             </div>
           ) : (
             ordens.map((ordem) => (
-              <SortableCard key={ordem.id} ordem={ordem} registros={registrosDoDia[ordem.id] ?? EMPTY_REGS} dataSelecionada={dataSelecionada} onReprogramarClick={onReprogramarClick} onDblClick={onDblClick} onEditar={onEditar} onExcluir={onExcluir} onVoltarFila={onVoltarFila} onForcarConclusao={onForcarConclusao} onRegistrarDia={onRegistrarDia} onVerDetalhes={onVerDetalhes} onLab={onLab} onToggleConfirmado={onToggleConfirmado} onEditarRegistro={onEditarRegistro} onDeletarRegistro={onDeletarRegistro} onEditarEmissao={onEditarEmissao} onAddParada={onAddParada} onToggleDestino={onToggleDestino} onVoltarParaPesagem={onVoltarParaPesagem} isMobile={isMobile} />
+              <SortableCard key={ordem.id} ordem={ordem} registros={registrosDoDia[ordem.id] ?? EMPTY_REGS} dataSelecionada={dataSelecionada} onReprogramarClick={onReprogramarClick} onDblClick={onDblClick} onEditar={onEditar} onExcluir={onExcluir} onVoltarFila={onVoltarFila} onForcarConclusao={onForcarConclusao} onRegistrarDia={onRegistrarDia} onVerDetalhes={onVerDetalhes} onLab={onLab} onToggleConfirmado={onToggleConfirmado} onEditarRegistro={onEditarRegistro} onDeletarRegistro={onDeletarRegistro} onEditarEmissao={onEditarEmissao} onAddParada={onAddParada} onToggleDestino={onToggleDestino} onVoltarParaPesagem={onVoltarParaPesagem} onEnviarParaMistura={onEnviarParaMistura} isMobile={isMobile} />
             ))
           )}
         </div>
@@ -726,6 +734,8 @@ export default function PainelProgramacao() {
   const [excluindo, setExcluindo] = useState(false);
   const [ordemParaVoltar, setOrdemParaVoltar] = useState<Ordem | null>(null);
   const [voltando, setVoltando] = useState(false);
+  const [confirmEnviarMistura, setConfirmEnviarMistura] = useState<Ordem | null>(null);
+  const [enviandoMistura, setEnviandoMistura] = useState(false);
   const [ordemParaVoltarPesagem, setOrdemParaVoltarPesagem] = useState<Ordem | null>(null);
   const [voltandoPesagem, setVoltandoPesagem] = useState(false);
   const [voltarPesagemDados, setVoltarPesagemDados] = useState<{ jaProduzidoKg: number; faltaKg: number } | null>(null);
@@ -808,7 +818,7 @@ export default function PainelProgramacao() {
 
   const fetchOrdens = useCallback(async (dataSel: string, showLoading = true) => {
     if (showLoading) setLoading(true);
-    const fields = "id, produto, lote, quantidade, quantidade_real, status, posicao, linha, balanca, formula_id, tamanho_batelada, obs, obs_linha, obs_laboratorio, marca, requer_mistura, data_programacao, data_emissao, programacao_confirmada, criado_em, motivo_reprovacao, data_reprovacao, tipo_op, hora_inicio, linha_iniciada";
+    const fields = "id, produto, lote, quantidade, quantidade_real, status, posicao, linha, balanca, formula_id, tamanho_batelada, obs, obs_linha, obs_laboratorio, marca, requer_mistura, data_programacao, data_emissao, programacao_confirmada, criado_em, motivo_reprovacao, data_reprovacao, tipo_op, hora_inicio, linha_iniciada, liberada_linha";
 
     // Round-trip 1: OPs programadas + IDs de ordens com registros nesta data + OPs reprovadas nesta data (paralelo)
     const [{ data: programadas }, { data: regsHoje }, { data: reprovadas }] = await Promise.all([
@@ -1165,6 +1175,39 @@ export default function PainelProgramacao() {
     }
     setVoltando(false);
     setOrdemParaVoltar(null);
+  };
+
+  const handleEnviarParaMistura = async () => {
+    if (!confirmEnviarMistura) return;
+    setEnviandoMistura(true);
+    const ordem = confirmEnviarMistura;
+    const novoStatus = ordem.status === "aguardando_linha" ? "aguardando_mistura" : ordem.status;
+    const update: any = { requer_mistura: true };
+    if (ordem.status === "aguardando_linha") {
+      update.status = "aguardando_mistura";
+      if (ordem.liberada_linha) update.liberada_linha = false;
+    }
+    const { error } = await (supabase as any).from("ordens").update(update).eq("id", ordem.id);
+    if (!error) {
+      await (supabase as any).from("historico").insert({
+        ordem_id: ordem.id,
+        status_anterior: ordem.status,
+        status_novo: novoStatus,
+        obs: "Enviada para mistura (mudança de plano)",
+      });
+      setOrdens((prev) => prev.map((o) =>
+        o.id === ordem.id ? { ...o, requer_mistura: true, ...(ordem.status === "aguardando_linha" ? { status: "aguardando_mistura", liberada_linha: false } : {}) } : o
+      ));
+      toast({
+        title: "OP enviada para mistura",
+        description: "Confira as adições para mistura desta OP (use o botão Editar) e inclua os itens necessários se precisar.",
+        duration: 7000,
+      });
+    } else {
+      toast({ title: "Erro ao enviar para mistura", description: error.message, variant: "destructive" });
+    }
+    setEnviandoMistura(false);
+    setConfirmEnviarMistura(null);
   };
 
   const abrirVoltarParaPesagem = async (ordem: Ordem) => {
@@ -1888,6 +1931,7 @@ export default function PainelProgramacao() {
                     onExcluir={setOrdemParaExcluir}
                     onVoltarFila={setOrdemParaVoltar}
                     onVoltarParaPesagem={abrirVoltarParaPesagem}
+                    onEnviarParaMistura={setConfirmEnviarMistura}
                     onForcarConclusao={setOrdemParaForcar}
                     onRegistrarDia={handleRegistrarDiaClick}
                     onVerDetalhes={setOrdemDetalhe}
@@ -2313,6 +2357,37 @@ export default function PainelProgramacao() {
               )}
             >
               {voltandoPesagem && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Confirmar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!confirmEnviarMistura} onOpenChange={(open) => !open && setConfirmEnviarMistura(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Shuffle className="h-4 w-4 text-teal-600" />
+              Enviar para mistura?
+            </DialogTitle>
+            <DialogDescription>
+              <span className="font-medium text-foreground">{confirmEnviarMistura?.produto}</span>
+              {" · "}Lote {confirmEnviarMistura?.lote}
+              <br />
+              Esta OP passa a ter mistura. Confirma?
+              {confirmEnviarMistura?.status === "aguardando_linha" && (
+                <span className="block mt-1 text-xs text-amber-600">
+                  O status mudará de <strong>Aguardando Linha</strong> para <strong>Aguardando Mistura</strong>.
+                </span>
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setConfirmEnviarMistura(null)} disabled={enviandoMistura}>
+              Cancelar
+            </Button>
+            <Button onClick={handleEnviarParaMistura} disabled={enviandoMistura}>
+              {enviandoMistura && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Confirmar
             </Button>
           </DialogFooter>
