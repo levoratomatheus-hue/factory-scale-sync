@@ -425,6 +425,7 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
                         {(() => {
                           const linhas = calcEmbalagens(regs);
                           const totalKg = linhas.reduce((s, l) => s + l.qty * l.peso, 0);
+                          const totalUnid = linhas.reduce((s, l) => s + l.qty, 0);
                           return linhas.length > 0 ? (
                             <div className="text-xs space-y-0.5">
                               <p className="text-muted-foreground font-medium mb-1">Embalagens:</p>
@@ -437,6 +438,7 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
                               ))}
                               <p className="pl-2 pt-1 mt-1 border-t border-green-200 dark:border-green-900 font-bold text-green-700 dark:text-green-400">
                                 Total: {totalKg} kg
+                                <span className="ml-2 font-normal text-muted-foreground">· {totalUnid} un.</span>
                               </p>
                             </div>
                           ) : (
@@ -468,8 +470,11 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
                           </div>
                         )}
                         {aguardandoPigma && papel === 'gestor' && (
-                          <Button size="sm" variant="outline" disabled
-                            className="gap-1.5 text-destructive border-destructive/40 opacity-50"
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => { setConfirmDevolver(op); setMotivoDevolver(''); }}
+                            className="gap-1.5 text-destructive border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
                           >
                             <Undo2 className="h-3.5 w-3.5" />
                             Devolver

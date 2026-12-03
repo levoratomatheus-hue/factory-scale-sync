@@ -354,6 +354,7 @@ export default function PainelPigma({ perfilNome, papel }: Props) {
                 const regs = registros[op.id] ?? [];
                 const linhas = calcEmbalagens(regs);
                 const totalKg = linhas.reduce((s, l) => s + l.qty * l.peso, 0);
+                const totalUnid = linhas.reduce((s, l) => s + l.qty, 0);
                 const pesoFinal = calcPesoFinal(op, regs);
                 const isExpanded = expanded.has(op.id);
                 const fItems = formulaData[op.id] ?? [];
@@ -398,6 +399,7 @@ export default function PainelPigma({ perfilNome, papel }: Props) {
                               ))}
                               <p className="pl-2 pt-1 mt-1 border-t border-green-200 dark:border-green-900 font-bold text-green-700 dark:text-green-400">
                                 Total: {totalKg} kg
+                                <span className="ml-2 font-normal text-muted-foreground">· {totalUnid} un.</span>
                               </p>
                             </div>
                           ) : (
