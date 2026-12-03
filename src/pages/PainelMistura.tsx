@@ -1,12 +1,14 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { parseObsItems, formatObsLine } from "@/lib/obsUtils";
-import { formatKg, sortOrdens } from "@/lib/utils";
+import { formatKg, sortOrdens, formatDataHora } from "@/lib/utils";
 import { MarcaBadge } from "@/components/MarcaBadge";
 import { useFormula } from "@/hooks/useFormula";
 import { StatusBadge } from "@/components/StatusBadge";
-import { CheckCircle2, Loader2, FlaskConical, Layers, Play, Printer } from "lucide-react";
+import { CheckCircle2, Loader2, FlaskConical, Layers, Play, Printer, Droplet, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { toast } from "@/hooks/use-toast";
 
 interface FormulaRow {
@@ -16,12 +18,34 @@ interface FormulaRow {
   quantidade_kg: number;
 }
 
-export default function PainelMistura() {
+interface OleoRecord {
+  formula_id: string;
+  oleo_litros: number;
+  base_kg: number;
+  atualizado_em: string;
+  atualizado_por: string;
+}
+
+function fmtL(n: number): string {
+  return n.toLocaleString('pt-BR', { minimumFractionDigits: 0, maximumFractionDigits: 3 });
+}
+
+function calcOleoOP(oleo_litros: number, base_kg: number, quantidade: number): string {
+  if (!base_kg) return '—';
+  return fmtL((oleo_litros * quantidade) / base_kg);
+}
+
+export default function PainelMistura({ perfilNome = '' }: { perfilNome?: string }) {
   const [ordens, setOrdens] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [customItens, setCustomItens] = useState<FormulaRow[]>([]);
   const [hasCustom, setHasCustom] = useState(false);
   const [loadingOrdemFormula, setLoadingOrdemFormula] = useState(false);
+  const [oleo, setOleo] = useState<Record<string, OleoRecord>>({});
+  const [oleoDialog, setOleoDialog] = useState<{ formula_id: string; produto: string } | null>(null);
+  const [oleoLitrosInput, setOleoLitrosInput] = useState('');
+  const [oleoBaseKgInput, setOleoBaseKgInput] = useState('');
+  const [oleoSaving, setOleoSaving] = useState(false);
 
   const sorted = useMemo(() => sortOrdens(ordens), [ordens]);
   const emMistura = useMemo(() => sorted.find((o) => o.status === "em_mistura") ?? null, [sorted]);
@@ -91,7 +115,23 @@ export default function PainelMistura() {
     const pesando = (q2.data ?? []).filter(
       (o: any) => o.status === "em_pesagem" || (o.bateladas_feitas ?? 0) > 0
     );
-    setOrdens([...(q1.data ?? []), ...pesando]);
+    const todasOrdens = [...(q1.data ?? []), ...pesando];
+    setOrdens(todasOrdens);
+
+    // Buscar óleo para todos os formula_ids numa consulta só
+    const formulaIds = [...new Set(todasOrdens.map((o: any) => o.formula_id).filter(Boolean))];
+    if (formulaIds.length > 0) {
+      const { data: oleoData } = await (supabase as any)
+        .from('oleo_mistura')
+        .select('formula_id, oleo_litros, base_kg, atualizado_em, atualizado_por')
+        .in('formula_id', formulaIds);
+      const oleoMap: Record<string, OleoRecord> = {};
+      (oleoData ?? []).forEach((r: OleoRecord) => { oleoMap[r.formula_id] = r; });
+      setOleo(oleoMap);
+    } else {
+      setOleo({});
+    }
+
     setLoading(false);
   }, []);
 
@@ -144,6 +184,41 @@ export default function PainelMistura() {
       status_novo: "aguardando_linha",
     });
     await fetchOrdens();
+  };
+
+  const openOleoDialog = (ordem: any) => {
+    if (!ordem.formula_id) return;
+    const existing = oleo[ordem.formula_id] ?? null;
+    setOleoDialog({ formula_id: ordem.formula_id, produto: ordem.produto });
+    setOleoLitrosInput(existing ? fmtL(existing.oleo_litros) : '');
+    setOleoBaseKgInput(existing ? String(existing.base_kg) : '');
+  };
+
+  const handleSaveOleo = async () => {
+    if (!oleoDialog) return;
+    const litros = parseFloat(oleoLitrosInput.replace(',', '.'));
+    const baseKg = parseFloat(oleoBaseKgInput.replace(',', '.'));
+    if (isNaN(litros) || litros <= 0 || isNaN(baseKg) || baseKg <= 0) {
+      toast({ title: 'Valores inválidos', description: 'Informe litros e kg maiores que zero.', variant: 'destructive' });
+      return;
+    }
+    setOleoSaving(true);
+    const agora = new Date().toISOString();
+    const { error } = await (supabase as any).from('oleo_mistura').upsert(
+      { formula_id: oleoDialog.formula_id, oleo_litros: litros, base_kg: baseKg, atualizado_em: agora, atualizado_por: perfilNome },
+      { onConflict: 'formula_id' }
+    );
+    setOleoSaving(false);
+    if (error) {
+      toast({ title: 'Erro ao salvar', description: error.message, variant: 'destructive' });
+    } else {
+      setOleo((prev) => ({
+        ...prev,
+        [oleoDialog.formula_id]: { formula_id: oleoDialog.formula_id, oleo_litros: litros, base_kg: baseKg, atualizado_em: agora, atualizado_por: perfilNome },
+      }));
+      toast({ title: 'Óleo salvo!', description: `Vale para todas as OPs de ${oleoDialog.produto} daqui em diante.` });
+      setOleoDialog(null);
+    }
   };
 
   if (loading) {
@@ -258,11 +333,35 @@ export default function PainelMistura() {
               )}
             </div>
 
-            {emMistura.orientacoes && (
+            {(emMistura.orientacoes || (emMistura.formula_id && oleo[emMistura.formula_id])) && (
               <div className="rounded-lg border-2 border-green-700 bg-green-600 px-4 py-3 space-y-2 shadow-md">
                 <p className="text-sm font-extrabold text-white uppercase tracking-widest">📋 ORIENTAÇÕES DE PRODUÇÃO</p>
-                <p className="text-base font-bold text-white whitespace-pre-wrap">{emMistura.orientacoes}</p>
+                {emMistura.orientacoes && (
+                  <p className="text-base font-bold text-white whitespace-pre-wrap">{emMistura.orientacoes}</p>
+                )}
+                {emMistura.formula_id && oleo[emMistura.formula_id] && (() => {
+                  const rec = oleo[emMistura.formula_id];
+                  return (
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className="text-sm font-bold text-white flex items-center gap-1.5">
+                          <Droplet className="h-3.5 w-3.5 shrink-0" />
+                          Óleo: {fmtL(rec.oleo_litros)} L para cada {rec.base_kg} kg → nesta OP: {calcOleoOP(rec.oleo_litros, rec.base_kg, emMistura.quantidade)} L
+                        </p>
+                        <button onClick={() => openOleoDialog(emMistura)} className="flex items-center gap-1 text-white/80 hover:text-white text-xs underline underline-offset-2">
+                          <Pencil className="h-3 w-3" />Editar óleo
+                        </button>
+                      </div>
+                      <p className="text-xs text-white/60">por {rec.atualizado_por} · {formatDataHora(rec.atualizado_em)}</p>
+                    </div>
+                  );
+                })()}
               </div>
+            )}
+            {emMistura.formula_id && !oleo[emMistura.formula_id] && (
+              <button onClick={() => openOleoDialog(emMistura)} className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-teal-600 underline underline-offset-2">
+                <Droplet className="h-3.5 w-3.5" />Definir óleo para este produto
+              </button>
             )}
 
             {isLoadingFormula && (
@@ -412,11 +511,37 @@ export default function PainelMistura() {
                     </div>
                   )}
 
-                  {/* Orientações */}
-                  {ordem.orientacoes && (
+                  {/* Orientações + óleo */}
+                  {(ordem.orientacoes || (ordem.formula_id && oleo[ordem.formula_id])) && (
                     <div className="ml-11 rounded-lg border-2 border-green-700 bg-green-600 px-3 py-2 space-y-1 shadow-md">
                       <p className="text-xs font-extrabold text-white uppercase tracking-widest">📋 Orientações</p>
-                      <p className="text-sm font-bold text-white whitespace-pre-wrap">{ordem.orientacoes}</p>
+                      {ordem.orientacoes && (
+                        <p className="text-sm font-bold text-white whitespace-pre-wrap">{ordem.orientacoes}</p>
+                      )}
+                      {ordem.formula_id && oleo[ordem.formula_id] && (() => {
+                        const rec = oleo[ordem.formula_id];
+                        return (
+                          <div className="space-y-0.5">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <p className="text-xs font-bold text-white flex items-center gap-1">
+                                <Droplet className="h-3 w-3 shrink-0" />
+                                Óleo: {fmtL(rec.oleo_litros)} L / {rec.base_kg} kg → {calcOleoOP(rec.oleo_litros, rec.base_kg, ordem.quantidade)} L
+                              </p>
+                              <button onClick={() => openOleoDialog(ordem)} className="flex items-center gap-1 text-white/70 hover:text-white text-[11px] underline underline-offset-2">
+                                <Pencil className="h-2.5 w-2.5" />Editar
+                              </button>
+                            </div>
+                            <p className="text-[10px] text-white/50">por {rec.atualizado_por} · {formatDataHora(rec.atualizado_em)}</p>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
+                  {ordem.formula_id && !oleo[ordem.formula_id] && (
+                    <div className="ml-11">
+                      <button onClick={() => openOleoDialog(ordem)} className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-teal-600 underline underline-offset-2">
+                        <Droplet className="h-3 w-3" />Definir óleo
+                      </button>
                     </div>
                   )}
                 </div>
@@ -431,6 +556,63 @@ export default function PainelMistura() {
           Nenhuma ordem aguardando mistura
         </div>
       )}
+
+      {/* ── Dialog: Definir / Editar Óleo ─────────────────────────────────── */}
+      <Dialog open={!!oleoDialog} onOpenChange={(open) => !open && setOleoDialog(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Droplet className="h-4 w-4 text-teal-600" />
+              {oleoDialog?.formula_id && oleo[oleoDialog.formula_id] ? 'Editar óleo' : 'Definir óleo'}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              {oleoDialog?.produto}
+              <br />
+              A referência vale para todas as OPs deste produto.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-1">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Litros de óleo</label>
+              <Input
+                type="text"
+                inputMode="decimal"
+                placeholder="ex: 2 ou 1,5"
+                value={oleoLitrosInput}
+                onChange={(e) => setOleoLitrosInput(e.target.value)}
+                autoFocus
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Para quantos kg (base)</label>
+              <Input
+                type="text"
+                inputMode="decimal"
+                placeholder="ex: 100"
+                value={oleoBaseKgInput}
+                onChange={(e) => setOleoBaseKgInput(e.target.value)}
+              />
+            </div>
+            {oleoLitrosInput && oleoBaseKgInput && (() => {
+              const l = parseFloat(oleoLitrosInput.replace(',', '.'));
+              const b = parseFloat(oleoBaseKgInput.replace(',', '.'));
+              if (isNaN(l) || isNaN(b) || b <= 0) return null;
+              return (
+                <p className="text-xs text-muted-foreground bg-muted/50 rounded-md px-3 py-2">
+                  Proporção: <span className="font-semibold text-foreground">{fmtL(l)} L</span> para cada <span className="font-semibold text-foreground">{b} kg</span>
+                </p>
+              );
+            })()}
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setOleoDialog(null)} disabled={oleoSaving}>Cancelar</Button>
+            <Button onClick={handleSaveOleo} disabled={oleoSaving}>
+              {oleoSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Salvar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
     </div>
   );

@@ -415,7 +415,7 @@ export default function Index() {
       >
         <ErrorBoundary>
           <Suspense fallback={<div className="flex items-center justify-center h-64"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>}>
-            <PainelMistura />
+            <PainelMistura perfilNome={perfil.nome} />
           </Suspense>
         </ErrorBoundary>
       </OperadorLayout>
@@ -1550,7 +1550,7 @@ export default function Index() {
               )}
               {mountedTabs.has('mistura') && (
                 <KeepAlive active={activeTab === 'mistura'}>
-                  <Suspense fallback={TAB_LOADING}><PainelMistura /></Suspense>
+                  <Suspense fallback={TAB_LOADING}><PainelMistura perfilNome={perfil.nome} /></Suspense>
                 </KeepAlive>
               )}
               {mountedTabs.has('linha1') && (
