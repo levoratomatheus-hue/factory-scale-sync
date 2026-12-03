@@ -110,9 +110,9 @@ const OrdemFilaCard = memo(function OrdemFilaCard({
   onIniciar: (o: any) => void;
   onVerFormula: (o: any) => void;
 }) {
-  const deveMisturarNaLinha = !emLinha && ordem.requer_mistura === false;
+  const deveMisturarNaLinha = ordem.requer_mistura === false;
   return (
-    <div className={`rounded-lg border p-3 space-y-2 cursor-pointer hover:bg-muted/40 transition-colors ${ordem.data_reprovacao ? 'bg-red-50 dark:bg-red-950/30 border-red-400 dark:border-red-700' : deveMisturarNaLinha ? 'bg-amber-50/60 dark:bg-amber-900/10 border-amber-300 dark:border-amber-700' : 'bg-card'}`}>
+    <div className={`rounded-lg border p-3 space-y-2 cursor-pointer hover:bg-muted/40 transition-colors ${ordem.data_reprovacao ? 'bg-red-50 dark:bg-red-950/30 border-red-400 dark:border-red-700' : 'bg-card'}`}>
       <div className="flex items-center gap-3" onClick={() => onVerFormula(ordem)}>
         <div className="flex items-center justify-center h-8 w-8 rounded-full bg-muted text-muted-foreground font-bold text-sm shrink-0">
           {index + 1}
@@ -125,6 +125,11 @@ const OrdemFilaCard = memo(function OrdemFilaCard({
             )}
             {ordem.data_reprovacao && (
               <span className="rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400 px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap">Reprocesso</span>
+            )}
+            {deveMisturarNaLinha && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-300 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap">
+                <RefreshCw className="h-3 w-3 shrink-0" />Misturar na linha
+              </span>
             )}
           </div>
           <div className="text-xs text-muted-foreground flex items-center gap-1.5 flex-wrap">
@@ -144,13 +149,7 @@ const OrdemFilaCard = memo(function OrdemFilaCard({
           )}
         </div>
         {!emLinha && (
-          <div className="shrink-0 flex flex-col items-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-            {deveMisturarNaLinha && (
-              <div className="flex items-center gap-1.5 rounded-md bg-amber-500 text-white px-2.5 py-1.5 text-sm font-bold whitespace-nowrap shadow-sm">
-                <RefreshCw className="h-4 w-4 shrink-0" />
-                Misturar na linha
-              </div>
-            )}
+          <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
             <Button variant="outline" onClick={() => onIniciar(ordem)} className="shrink-0 min-h-[44px] sm:min-h-0 sm:h-8 px-3 text-sm">
               <Play className="mr-1.5 h-4 w-4 sm:h-3 sm:w-3" />
               Iniciar
