@@ -6,6 +6,7 @@
 
 import { jsPDF } from "jspdf";
 import { ANTON_FONT_BASE64 } from "./antonFont";
+import { formatKg } from "./utils";
 
 export type { EtiquetaData, EtiquetaLiberacaoData } from "./printZpl";
 export { gerarZplLiberacao, gerarZplBalancaMistura, sanitizeZpl } from "./printZpl";
@@ -269,7 +270,7 @@ export async function imprimirEtiquetaLiberacao(data: EtiquetaLiberacaoPDFData) 
   doc.line(colMid, sepY + 2, colMid, H - PAD);
 
   drawCell("LOTE",       String(data.lote),                    leftX,  rowTopLabelY, rowTopValueY);
-  drawCell("QUANTIDADE", `${fmtKg0(data.quantidade)} kg`,      leftX,  rowBotLabelY, rowBotValueY);
+  drawCell("QUANTIDADE", `${formatKg(data.quantidade)} kg`,    leftX,  rowBotLabelY, rowBotValueY);
   drawCell("CÓDIGO",     data.formulaId ? String(data.formulaId) : "---", rightX, rowTopLabelY, rowTopValueY);
   drawCell("DATA FAB.",  data.dataProd,                        rightX, rowBotLabelY, rowBotValueY);
 
