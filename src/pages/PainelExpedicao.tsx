@@ -384,9 +384,11 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
                 return (
                   <div
                     key={op.id}
-                    className={`rounded-xl border bg-card p-4 space-y-3 shadow-sm transition-opacity ${
-                      reprovada ? 'border-amber-300 dark:border-amber-700' : 'border-border'
-                    } ${aguardandoPigma ? 'opacity-60' : ''}`}
+                    className={`rounded-xl border bg-card p-4 space-y-3 shadow-sm ${
+                      aguardandoPigma
+                        ? 'border-amber-300 dark:border-amber-700 bg-amber-50/30 dark:bg-amber-950/10'
+                        : reprovada ? 'border-amber-300 dark:border-amber-700' : 'border-border'
+                    }`}
                   >
                     {/* Aviso de reprovada contando volume */}
                     {reprovada && (
