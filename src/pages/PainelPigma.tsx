@@ -377,7 +377,6 @@ export default function PainelPigma({ perfilNome, papel }: Props) {
                 const isExpanded = expanded.has(op.id);
                 const fItems = formulaData[op.id] ?? [];
                 const fLoading = formulaLoading.has(op.id);
-                const totalPerc = fItems.reduce((s, i) => s + i.percentual, 0);
                 const totalKgFormula = fItems.reduce((s, i) => s + i.quantidade_kg, 0);
 
                 return (
@@ -495,7 +494,6 @@ export default function PainelPigma({ perfilNome, papel }: Props) {
                                 <tr className="border-b border-border/60">
                                   <th className="text-left pb-1.5 pr-3 font-semibold text-muted-foreground uppercase tracking-wide">Matéria-prima</th>
                                   <th className="text-left pb-1.5 pr-3 font-semibold text-muted-foreground uppercase tracking-wide">Código</th>
-                                  <th className="text-right pb-1.5 pr-3 font-semibold text-muted-foreground uppercase tracking-wide">%</th>
                                   <th className="text-right pb-1.5 font-semibold text-muted-foreground uppercase tracking-wide">kg na OP</th>
                                 </tr>
                               </thead>
@@ -504,7 +502,6 @@ export default function PainelPigma({ perfilNome, papel }: Props) {
                                   <tr key={idx}>
                                     <td className="py-1 pr-3 font-medium">{item.materia_prima}</td>
                                     <td className="py-1 pr-3 font-mono text-muted-foreground">{item.cod_mp ?? '—'}</td>
-                                    <td className="py-1 pr-3 text-right tabular-nums">{item.percentual.toFixed(2)}</td>
                                     <td className="py-1 text-right tabular-nums font-medium">{item.quantidade_kg.toFixed(3)}</td>
                                   </tr>
                                 ))}
@@ -513,7 +510,6 @@ export default function PainelPigma({ perfilNome, papel }: Props) {
                                 <tr className="border-t border-border font-bold">
                                   <td className="pt-1.5 pr-3">Total</td>
                                   <td />
-                                  <td className="pt-1.5 pr-3 text-right tabular-nums">{totalPerc.toFixed(2)}</td>
                                   <td className="pt-1.5 text-right tabular-nums text-green-700 dark:text-green-400">{totalKgFormula.toFixed(3)}</td>
                                 </tr>
                               </tfoot>
