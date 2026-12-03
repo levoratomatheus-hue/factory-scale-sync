@@ -12,7 +12,7 @@ import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import {
   Loader2, Search, RefreshCw, CheckCircle2, RotateCcw,
-  ChevronDown, ChevronRight, Package,
+  ChevronDown, ChevronRight, Package, Undo2,
 } from 'lucide-react';
 
 interface OrdemPendente {
@@ -107,6 +107,8 @@ export default function PainelPigma({ perfilNome, papel }: Props) {
   const [concluindo, setConcluindo] = useState<Set<string>>(new Set());
   const [confirmDesfazer, setConfirmDesfazer] = useState<OrdemConcluida | null>(null);
   const [desfazendo, setDesfazendo] = useState<Set<string>>(new Set());
+  const [confirmDevolverExp, setConfirmDevolverExp] = useState<OrdemPendente | null>(null);
+  const [devolvendoExp, setDevolvendoExp] = useState<Set<string>>(new Set());
 
   // Fórmula lazy
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
@@ -278,6 +280,22 @@ export default function PainelPigma({ perfilNome, papel }: Props) {
     setConfirmDesfazer(null);
   }
 
+  async function devolverParaExpedicao(op: OrdemPendente) {
+    setDevolvendoExp(prev => new Set(prev).add(op.id));
+    const { error } = await (supabase as any)
+      .from('ordens')
+      .update({ pigma_conferido_em: null, pigma_conferido_por: null })
+      .eq('id', op.id);
+    setDevolvendoExp(prev => { const s = new Set(prev); s.delete(op.id); return s; });
+    if (error) {
+      toast({ title: 'Erro ao devolver', description: error.message, variant: 'destructive' });
+      return;
+    }
+    setOrdens(prev => prev.filter(o => o.id !== op.id));
+    toast({ title: `OP Lote ${op.lote} devolvida para a Expedição` });
+    setConfirmDevolverExp(null);
+  }
+
   // ── Filtros ───────────────────────────────────────────────────────────────
 
   const concluidasFiltradas = ordensConcluidas.filter(op => {
@@ -416,8 +434,8 @@ export default function PainelPigma({ perfilNome, papel }: Props) {
                           </p>
                         </div>
 
-                        {/* Botão Concluído */}
-                        <div className="shrink-0">
+                        {/* Botões de ação */}
+                        <div className="flex flex-col gap-2 shrink-0">
                           <Button
                             size="sm"
                             onClick={() => setConfirmConcluir(op)}
@@ -429,6 +447,20 @@ export default function PainelPigma({ perfilNome, papel }: Props) {
                               : <CheckCircle2 className="h-3.5 w-3.5" />}
                             Concluído
                           </Button>
+                          {papel === 'gestor' && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setConfirmDevolverExp(op)}
+                              disabled={devolvendoExp.has(op.id)}
+                              className="gap-1.5 text-destructive border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
+                            >
+                              {devolvendoExp.has(op.id)
+                                ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                : <Undo2 className="h-3.5 w-3.5" />}
+                              Devolver
+                            </Button>
+                          )}
                         </div>
                       </div>
 
@@ -569,6 +601,27 @@ export default function PainelPigma({ perfilNome, papel }: Props) {
           )}
         </div>
       )}
+
+      {/* ── Dialog: Devolver para Expedição ── */}
+      <AlertDialog open={!!confirmDevolverExp} onOpenChange={o => { if (!o) setConfirmDevolverExp(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Devolver para Expedição</AlertDialogTitle>
+            <AlertDialogDescription>
+              A OP <strong>Lote {confirmDevolverExp?.lote}</strong> voltará para a lista de pendentes da Expedição, aguardando nova conferência.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => { if (confirmDevolverExp) devolverParaExpedicao(confirmDevolverExp); }}
+              className="bg-destructive hover:bg-destructive/90 text-destructive-foreground"
+            >
+              Devolver
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* ── Dialog: Confirmar Concluído ── */}
       <AlertDialog open={!!confirmConcluir} onOpenChange={o => { if (!o) setConfirmConcluir(null); }}>
