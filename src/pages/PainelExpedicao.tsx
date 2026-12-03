@@ -16,8 +16,10 @@ import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { Loader2, Search, Truck, RefreshCw, AlertTriangle, CheckCircle2, RotateCcw, Undo2, Clock, ClipboardCheck } from 'lucide-react';
 
-// OPs concluídas a partir desta data entram na expedição
 const EXPEDICAO_INICIO = '2026-12-02';
+
+type Aba = 'zc' | 'pigma' | 'baixadas';
+type FiltroBaixadas = 'todas' | 'zc' | 'pigma';
 
 interface OrdemExp {
   id: string;
@@ -44,12 +46,7 @@ interface Props {
   papel: string;
 }
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
-
-interface EmbalagemLinha {
-  peso: number;
-  qty: number;
-}
+interface EmbalagemLinha { peso: number; qty: number; }
 
 function calcEmbalagens(registros: any[]): EmbalagemLinha[] {
   const totais = new Map<number, number>();
@@ -61,33 +58,18 @@ function calcEmbalagens(registros: any[]): EmbalagemLinha[] {
       if (qty > 0 && peso > 0) totais.set(peso, (totais.get(peso) ?? 0) + qty);
     }
   }
-  return [...totais.entries()]
-    .sort((a, b) => b[0] - a[0])
-    .map(([peso, qty]) => ({ peso, qty }));
-}
-
-function calcPesoFinal(op: OrdemExp, registros: any[]): string {
-  if (op.quantidade_real != null && op.quantidade_real > 0) return `${op.quantidade_real} kg`;
-  if (registros && registros.length > 0) {
-    let total = 0;
-    for (const reg of registros) {
-      const items: { qty: number; peso: number }[] = Array.isArray(reg.registro_producao) ? reg.registro_producao : [];
-      for (const item of items) total += (Number(item.qty) || 0) * (Number(item.peso) || 0);
-    }
-    if (total > 0) return `${total} kg`;
-  }
-  return '—';
+  return [...totais.entries()].sort((a, b) => b[0] - a[0]).map(([peso, qty]) => ({ peso, qty }));
 }
 
 function fmtData(iso: string | null) {
   if (!iso) return '—';
-  try { return format(new Date(iso), "dd/MM/yyyy HH:mm", { locale: ptBR }); } catch { return '—'; }
+  try { return format(new Date(iso), 'dd/MM/yyyy HH:mm', { locale: ptBR }); } catch { return '—'; }
 }
 
 // ── Componente ────────────────────────────────────────────────────────────────
 
 export default function PainelExpedicao({ perfilNome, papel }: Props) {
-  const [aba, setAba] = useState<'pendentes' | 'baixadas'>('pendentes');
+  const [aba, setAba] = useState<Aba>('zc');
   const [ordens, setOrdens] = useState<OrdemExp[]>([]);
   const [ordensBaixadas, setOrdensBaixadas] = useState<OrdemBaixada[]>([]);
   const [registros, setRegistros] = useState<Record<string, any[]>>({});
@@ -95,6 +77,7 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
   const [loadingBaixadas, setLoadingBaixadas] = useState(false);
   const [busca, setBusca] = useState('');
   const [buscaBaixadas, setBuscaBaixadas] = useState('');
+  const [filtroBaixadas, setFiltroBaixadas] = useState<FiltroBaixadas>('todas');
   const [confirmBaixar, setConfirmBaixar] = useState<OrdemExp | null>(null);
   const [baixando, setBaixando] = useState<Set<string>>(new Set());
   const [confirmDesfazer, setConfirmDesfazer] = useState<OrdemBaixada | null>(null);
@@ -108,6 +91,8 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
   const instanceId = useRef(`exp-${Math.random().toString(36).slice(2)}`);
   const abaRef = useRef(aba);
   useEffect(() => { abaRef.current = aba; }, [aba]);
+
+  // ── Fetch ──────────────────────────────────────────────────────────────────
 
   const fetchPendentes = useCallback(async () => {
     const { data, error } = await (supabase as any)
@@ -144,7 +129,6 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
     } else {
       setRegistros({});
     }
-
     setLoading(false);
   }, []);
 
@@ -152,14 +136,12 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
     setLoadingBaixadas(true);
     const thirtyDaysAgo = new Date();
     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-
     const { data, error } = await (supabase as any)
       .from('ordens')
       .select('id, produto, marca, lote, data_conclusao, quantidade, quantidade_real, motivo_reprovacao, expedicao_baixada_em, expedicao_baixada_por')
       .not('expedicao_baixada_em', 'is', null)
       .gte('expedicao_baixada_em', thirtyDaysAgo.toISOString())
       .order('expedicao_baixada_em', { ascending: false });
-
     setLoadingBaixadas(false);
     if (error) {
       toast({ title: 'Erro ao carregar baixadas', description: error.message, variant: 'destructive' });
@@ -174,17 +156,11 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
     if (aba === 'baixadas') fetchBaixadas();
   }, [aba, fetchBaixadas]);
 
-  // Realtime com debounce de 1500 ms, filtrando por status=concluido
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const channel = (supabase as any)
       .channel(`expedicao-realtime-${instanceId.current}`)
-      .on('postgres_changes', {
-        event: '*',
-        schema: 'public',
-        table: 'ordens',
-        filter: 'status=eq.concluido',
-      }, () => {
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'ordens', filter: 'status=eq.concluido' }, () => {
         if (timer) clearTimeout(timer);
         timer = setTimeout(() => {
           fetchPendentes();
@@ -192,47 +168,31 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
         }, 1500);
       })
       .subscribe();
-    return () => {
-      if (timer) clearTimeout(timer);
-      (supabase as any).removeChannel(channel);
-    };
+    return () => { if (timer) clearTimeout(timer); (supabase as any).removeChannel(channel); };
   }, [fetchPendentes, fetchBaixadas]);
+
+  // ── Ações ─────────────────────────────────────────────────────────────────
 
   async function baixar(op: OrdemExp) {
     setBaixando(prev => new Set(prev).add(op.id));
-    const { error } = await (supabase as any)
-      .from('ordens')
-      .update({
-        expedicao_baixada_em: new Date().toISOString(),
-        expedicao_baixada_por: perfilNome,
-      })
+    const { error } = await (supabase as any).from('ordens')
+      .update({ expedicao_baixada_em: new Date().toISOString(), expedicao_baixada_por: perfilNome })
       .eq('id', op.id);
     setBaixando(prev => { const s = new Set(prev); s.delete(op.id); return s; });
-    if (error) {
-      toast({ title: 'Erro ao baixar OP', description: error.message, variant: 'destructive' });
-      return;
-    }
+    if (error) { toast({ title: 'Erro ao baixar OP', description: error.message, variant: 'destructive' }); return; }
     setOrdens(prev => prev.filter(o => o.id !== op.id));
     toast({ title: `OP Lote ${op.lote} baixada com sucesso` });
   }
 
   async function conferir(op: OrdemExp) {
     setConferindo(prev => new Set(prev).add(op.id));
-    const { error } = await (supabase as any)
-      .from('ordens')
-      .update({
-        pigma_conferido_em: new Date().toISOString(),
-        pigma_conferido_por: perfilNome,
-      })
+    const { error } = await (supabase as any).from('ordens')
+      .update({ pigma_conferido_em: new Date().toISOString(), pigma_conferido_por: perfilNome })
       .eq('id', op.id);
     setConferindo(prev => { const s = new Set(prev); s.delete(op.id); return s; });
-    if (error) {
-      toast({ title: 'Erro ao registrar conferência', description: error.message, variant: 'destructive' });
-      return;
-    }
+    if (error) { toast({ title: 'Erro ao registrar conferência', description: error.message, variant: 'destructive' }); return; }
     setOrdens(prev => prev.map(o => o.id === op.id
-      ? { ...o, pigma_conferido_em: new Date().toISOString(), pigma_conferido_por: perfilNome }
-      : o
+      ? { ...o, pigma_conferido_em: new Date().toISOString(), pigma_conferido_por: perfilNome } : o
     ));
     toast({ title: `OP Lote ${op.lote} conferida e enviada para a Pigma` });
     setConfirmConferido(null);
@@ -240,15 +200,11 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
 
   async function desfazer(op: OrdemBaixada) {
     setDesfazendo(prev => new Set(prev).add(op.id));
-    const { error } = await (supabase as any)
-      .from('ordens')
+    const { error } = await (supabase as any).from('ordens')
       .update({ expedicao_baixada_em: null, expedicao_baixada_por: null })
       .eq('id', op.id);
     setDesfazendo(prev => { const s = new Set(prev); s.delete(op.id); return s; });
-    if (error) {
-      toast({ title: 'Erro ao desfazer baixa', description: error.message, variant: 'destructive' });
-      return;
-    }
+    if (error) { toast({ title: 'Erro ao desfazer baixa', description: error.message, variant: 'destructive' }); return; }
     setOrdensBaixadas(prev => prev.filter(o => o.id !== op.id));
     toast({ title: `Baixa da OP Lote ${op.lote} desfeita` });
     fetchPendentes();
@@ -264,21 +220,13 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
       setDevolvendo(false);
       return;
     }
-    const { error } = await (supabase as any)
-      .from('ordens')
+    const { error } = await (supabase as any).from('ordens')
       .update({ status: 'aguardando_liberacao', data_conclusao: null, expedicao_baixada_em: null, expedicao_baixada_por: null, pigma_conferido_em: null, pigma_conferido_por: null, pigma_concluido_em: null, pigma_concluido_por: null })
       .eq('id', op.id);
-    if (error) {
-      toast({ title: 'Erro ao atualizar status', description: error.message, variant: 'destructive' });
-      setDevolvendo(false);
-      return;
-    }
+    if (error) { toast({ title: 'Erro ao atualizar status', description: error.message, variant: 'destructive' }); setDevolvendo(false); return; }
     await (supabase as any).from('historico').insert({
-      ordem_id: op.id,
-      status_anterior: 'concluido',
-      status_novo: 'aguardando_liberacao',
-      obs: `Devolvida pela expedição: ${motivoDevolver}`,
-      criado_por: perfilNome,
+      ordem_id: op.id, status_anterior: 'concluido', status_novo: 'aguardando_liberacao',
+      obs: `Devolvida pela expedição: ${motivoDevolver}`, criado_por: perfilNome,
     });
     setOrdens(prev => prev.filter(o => o.id !== op.id));
     toast({ title: `OP Lote ${op.lote} devolvida para liberação e matéria-prima estornada` });
@@ -287,17 +235,190 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
     setDevolvendo(false);
   }
 
-  const ordensFiltradas = ordens.filter(op => {
-    if (!busca.trim()) return true;
-    const q = busca.toLowerCase();
-    return op.lote.toLowerCase().includes(q) || op.produto.toLowerCase().includes(q);
+  // ── Derivados ─────────────────────────────────────────────────────────────
+
+  const ordensZC     = ordens.filter(o => o.marca !== 'Pigma');
+  const ordensPigma  = ordens.filter(o => o.marca === 'Pigma');
+
+  const q = busca.toLowerCase();
+  const ordensZCFiltradas    = ordensZC.filter(o => !busca.trim() || o.lote.toLowerCase().includes(q) || o.produto.toLowerCase().includes(q));
+  const ordensPigmaFiltradas = ordensPigma.filter(o => !busca.trim() || o.lote.toLowerCase().includes(q) || o.produto.toLowerCase().includes(q));
+
+  const qB = buscaBaixadas.toLowerCase();
+  const baixadasFiltradas = ordensBaixadas.filter(op => {
+    if (filtroBaixadas === 'zc'    && op.marca === 'Pigma')  return false;
+    if (filtroBaixadas === 'pigma' && op.marca !== 'Pigma')  return false;
+    return !buscaBaixadas.trim() || op.lote.toLowerCase().includes(qB) || op.produto.toLowerCase().includes(qB);
   });
 
-  const baixadasFiltradas = ordensBaixadas.filter(op => {
-    if (!buscaBaixadas.trim()) return true;
-    const q = buscaBaixadas.toLowerCase();
-    return op.lote.toLowerCase().includes(q) || op.produto.toLowerCase().includes(q);
-  });
+  // ── Render helpers ────────────────────────────────────────────────────────
+
+  // Faixa lateral colorida via inset box-shadow (não desloca conteúdo)
+  const stripeZC    = { boxShadow: 'inset 4px 0 0 0 #ef4444' } as React.CSSProperties;
+  const stripePigma = { boxShadow: 'inset 4px 0 0 0 #ec4899' } as React.CSSProperties;
+
+  function renderCard(op: OrdemExp, stripe: React.CSSProperties) {
+    const regs = registros[op.id] ?? [];
+    const reprovada = !!op.motivo_reprovacao;
+    const isPigma = op.marca === 'Pigma';
+    const aguardandoPigma = isPigma && !!op.pigma_conferido_em && !op.pigma_concluido_em;
+    const concluidoPigma  = isPigma && !!op.pigma_concluido_em;
+    const semConferencia  = isPigma && !op.pigma_conferido_em;
+
+    const linhas   = calcEmbalagens(regs);
+    const totalKg  = linhas.reduce((s, l) => s + l.qty * l.peso, 0);
+    const totalUnid = linhas.reduce((s, l) => s + l.qty, 0);
+
+    return (
+      <div
+        key={op.id}
+        style={stripe}
+        className={`rounded-xl border bg-card p-4 space-y-3 shadow-sm ${
+          aguardandoPigma
+            ? 'border-amber-300 dark:border-amber-700 bg-amber-50/30 dark:bg-amber-950/10'
+            : reprovada ? 'border-amber-300 dark:border-amber-700' : 'border-border'
+        }`}
+      >
+        {/* Aviso reprovada */}
+        {reprovada && (
+          <div className="flex items-start gap-2 rounded-md bg-amber-50 border border-amber-200 dark:bg-amber-950/30 dark:border-amber-800 px-3 py-2.5">
+            <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <p className="text-xs font-bold text-amber-700 dark:text-amber-400">Questionar qualidade sobre entrar no semiacabado</p>
+              <p className="text-xs text-amber-600 dark:text-amber-500">{op.motivo_reprovacao}</p>
+            </div>
+          </div>
+        )}
+
+        <div className="flex items-start justify-between gap-4 flex-wrap">
+          <div className="space-y-2 min-w-0 flex-1">
+
+            {/* Lote + produto */}
+            <div className="flex items-center gap-3 flex-wrap">
+              <div className="flex flex-col items-center leading-none bg-primary/10 border border-primary/20 rounded-lg px-3 py-1.5 shrink-0">
+                <span className="text-[10px] font-semibold uppercase tracking-widest text-primary/70">Lote</span>
+                <span className="text-2xl font-black tracking-tight text-primary tabular-nums">{op.lote}</span>
+              </div>
+              <div className="space-y-0.5 min-w-0">
+                {op.marca && <MarcaBadge marca={op.marca} />}
+                <p className="font-bold text-base leading-tight">{op.produto}</p>
+                <p className="text-xs text-muted-foreground">
+                  Liberada em <span className="font-medium text-foreground">{fmtData(op.data_conclusao)}</span>
+                </p>
+              </div>
+            </div>
+
+            {/* Embalagens */}
+            {linhas.length > 0 ? (
+              <div className="text-xs space-y-0.5">
+                <p className="text-muted-foreground font-medium mb-1">Embalagens:</p>
+                {linhas.map(l => (
+                  <p key={l.peso} className="font-mono pl-2">
+                    <span className="font-bold text-foreground">{l.qty}</span>
+                    <span className="text-muted-foreground"> × </span>
+                    <span className="font-bold text-foreground">{l.peso} kg</span>
+                  </p>
+                ))}
+                <p className="pl-2 pt-1 mt-1 border-t border-green-200 dark:border-green-900 font-bold text-green-700 dark:text-green-400">
+                  Total: {totalKg} kg
+                  <span className="ml-2 font-normal text-muted-foreground">· {totalUnid} un.</span>
+                </p>
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground italic">Sem registro de embalagens</p>
+            )}
+
+            {/* Pigma concluído: info */}
+            {concluidoPigma && (
+              <div className="flex items-center gap-1.5 text-xs text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-900 rounded-md px-2 py-1.5">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  Concluído pela Pigma em <span className="font-semibold">{fmtData(op.pigma_concluido_em)}</span>
+                  {op.pigma_concluido_por && <> por <span className="font-semibold">{op.pigma_concluido_por}</span></>}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Botões */}
+          <div className="flex flex-col gap-2 shrink-0">
+
+            {/* Aguardando Pigma */}
+            {aguardandoPigma && (
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-lg px-3 py-2">
+                <Clock className="h-3.5 w-3.5 shrink-0" />
+                Aguardando Pigma
+              </div>
+            )}
+            {aguardandoPigma && papel === 'gestor' && (
+              <Button size="sm" variant="outline"
+                onClick={() => { setConfirmDevolver(op); setMotivoDevolver(''); }}
+                className="gap-1.5 text-destructive border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
+              >
+                <Undo2 className="h-3.5 w-3.5" />Devolver
+              </Button>
+            )}
+
+            {/* Pigma: aguarda conferência */}
+            {semConferencia && (
+              <Button size="sm" onClick={() => setConfirmConferido(op)} disabled={conferindo.has(op.id)}
+                className="gap-1.5 bg-blue-600 hover:bg-blue-700 text-white"
+              >
+                {conferindo.has(op.id) ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ClipboardCheck className="h-3.5 w-3.5" />}
+                Conferido
+              </Button>
+            )}
+            {semConferencia && papel === 'gestor' && (
+              <Button size="sm" variant="outline"
+                onClick={() => { setConfirmDevolver(op); setMotivoDevolver(''); }}
+                className="gap-1.5 text-destructive border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
+              >
+                <Undo2 className="h-3.5 w-3.5" />Devolver
+              </Button>
+            )}
+
+            {/* Pigma concluída: Baixar */}
+            {concluidoPigma && (
+              <Button size="sm" onClick={() => setConfirmBaixar(op)} disabled={baixando.has(op.id)}
+                className="gap-1.5 bg-green-600 hover:bg-green-700 text-white"
+              >
+                {baixando.has(op.id) ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                Baixar
+              </Button>
+            )}
+            {concluidoPigma && papel === 'gestor' && (
+              <Button size="sm" variant="outline"
+                onClick={() => { setConfirmDevolver(op); setMotivoDevolver(''); }}
+                className="gap-1.5 text-destructive border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
+              >
+                <Undo2 className="h-3.5 w-3.5" />Devolver
+              </Button>
+            )}
+
+            {/* Não-Pigma: Baixar */}
+            {!isPigma && (
+              <Button size="sm" onClick={() => setConfirmBaixar(op)} disabled={baixando.has(op.id)}
+                className="gap-1.5 bg-green-600 hover:bg-green-700 text-white"
+              >
+                {baixando.has(op.id) ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                Baixar
+              </Button>
+            )}
+            {!isPigma && papel === 'gestor' && (
+              <Button size="sm" variant="outline"
+                onClick={() => { setConfirmDevolver(op); setMotivoDevolver(''); }}
+                className="gap-1.5 text-destructive border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
+              >
+                <Undo2 className="h-3.5 w-3.5" />Devolver
+              </Button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ── JSX ───────────────────────────────────────────────────────────────────
 
   return (
     <div className="space-y-5">
@@ -309,262 +430,125 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
           <div>
             <h2 className="text-xl font-bold">Expedição</h2>
             <p className="text-sm text-muted-foreground">
-              {aba === 'pendentes'
-                ? `${ordens.length} OP${ordens.length !== 1 ? 's' : ''} pendente${ordens.length !== 1 ? 's' : ''} de baixa`
+              {aba === 'zc'
+                ? `${ordensZC.length} OP${ordensZC.length !== 1 ? 's' : ''} Zan Collor pendente${ordensZC.length !== 1 ? 's' : ''}`
+                : aba === 'pigma'
+                ? `${ordensPigma.length} OP${ordensPigma.length !== 1 ? 's' : ''} Pigma pendente${ordensPigma.length !== 1 ? 's' : ''}`
                 : `${ordensBaixadas.length} OP${ordensBaixadas.length !== 1 ? 's' : ''} baixada${ordensBaixadas.length !== 1 ? 's' : ''} nos últimos 30 dias`}
             </p>
           </div>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => aba === 'pendentes' ? fetchPendentes() : fetchBaixadas()}
+        <Button variant="outline" size="sm"
+          onClick={() => aba === 'baixadas' ? fetchBaixadas() : fetchPendentes()}
           className="gap-1.5"
         >
-          <RefreshCw className="h-3.5 w-3.5" />
-          Atualizar
+          <RefreshCw className="h-3.5 w-3.5" />Atualizar
         </Button>
       </div>
 
-      {/* Abas */}
-      <div className="flex gap-1 border-b border-border">
-        {(['pendentes', 'baixadas'] as const).map(t => (
-          <button
-            key={t}
-            onClick={() => setAba(t)}
-            className={`px-5 py-2.5 text-sm font-semibold border-b-2 transition-colors -mb-px ${
-              aba === t
-                ? 'border-primary text-primary'
-                : 'border-transparent text-muted-foreground hover:text-foreground hover:border-foreground/30'
-            }`}
-          >
-            {t === 'pendentes' ? 'Pendentes' : 'Baixadas'}
-            {t === 'pendentes' && ordens.length > 0 && (
-              <span className="ml-1.5 inline-flex items-center justify-center rounded-full bg-primary/15 px-1.5 py-0.5 text-xs font-bold text-primary tabular-nums">
-                {ordens.length}
-              </span>
-            )}
-          </button>
-        ))}
+      {/* ── Abas ── */}
+      <div className="flex gap-0 border-b border-border overflow-x-auto">
+
+        {/* Zan Collor */}
+        <button
+          onClick={() => setAba('zc')}
+          className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors -mb-px whitespace-nowrap ${
+            aba === 'zc'
+              ? 'border-red-600 text-red-700 dark:text-red-400'
+              : 'border-transparent text-muted-foreground hover:text-red-600 dark:hover:text-red-400 hover:border-red-300'
+          }`}
+        >
+          Zan Collor
+          {ordensZC.length > 0 && (
+            <span className={`ml-1.5 inline-flex items-center justify-center rounded-full px-1.5 py-0.5 text-xs font-bold tabular-nums ${
+              aba === 'zc'
+                ? 'bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-400'
+                : 'bg-muted text-muted-foreground'
+            }`}>
+              {ordensZC.length}
+            </span>
+          )}
+        </button>
+
+        {/* Pigma */}
+        <button
+          onClick={() => setAba('pigma')}
+          className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors -mb-px whitespace-nowrap ${
+            aba === 'pigma'
+              ? 'border-pink-500 text-pink-600 dark:text-pink-400'
+              : 'border-transparent text-muted-foreground hover:text-pink-500 dark:hover:text-pink-400 hover:border-pink-300'
+          }`}
+        >
+          Pigma
+          {ordensPigma.length > 0 && (
+            <span className={`ml-1.5 inline-flex items-center justify-center rounded-full px-1.5 py-0.5 text-xs font-bold tabular-nums ${
+              aba === 'pigma'
+                ? 'bg-pink-100 dark:bg-pink-900/40 text-pink-600 dark:text-pink-400'
+                : 'bg-muted text-muted-foreground'
+            }`}>
+              {ordensPigma.length}
+            </span>
+          )}
+        </button>
+
+        {/* Baixadas */}
+        <button
+          onClick={() => setAba('baixadas')}
+          className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors -mb-px whitespace-nowrap ${
+            aba === 'baixadas'
+              ? 'border-primary text-primary'
+              : 'border-transparent text-muted-foreground hover:text-foreground hover:border-foreground/30'
+          }`}
+        >
+          Baixadas
+        </button>
       </div>
 
-      {/* ── ABA: PENDENTES ── */}
-      {aba === 'pendentes' && (
+      {/* ── ABA: ZAN COLLOR ── */}
+      {aba === 'zc' && (
         <div className="space-y-4">
           <div className="relative max-w-sm">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              value={busca}
-              onChange={e => setBusca(e.target.value)}
-              placeholder="Buscar por lote ou produto..."
-              className="pl-9"
-            />
+            <Input value={busca} onChange={e => setBusca(e.target.value)}
+              placeholder="Buscar por lote ou produto..." className="pl-9" />
           </div>
-
           {loading ? (
-            <div className="flex items-center justify-center h-48">
-              <Loader2 className="h-7 w-7 animate-spin text-primary" />
-            </div>
-          ) : ordensFiltradas.length === 0 ? (
+            <div className="flex items-center justify-center h-48"><Loader2 className="h-7 w-7 animate-spin text-primary" /></div>
+          ) : ordensZCFiltradas.length === 0 ? (
             <div className="rounded-lg border bg-card py-14 text-center space-y-2">
               <CheckCircle2 className="h-9 w-9 text-green-500 mx-auto" />
               <p className="text-muted-foreground text-sm font-medium">
-                {busca ? 'Nenhuma OP encontrada.' : 'Tudo certo — nenhuma OP pendente de expedição.'}
+                {busca ? 'Nenhuma OP encontrada.' : 'Tudo certo — nenhuma OP Zan Collor pendente.'}
               </p>
             </div>
           ) : (
             <div className="space-y-3">
-              {ordensFiltradas.map(op => {
-                const regs = registros[op.id] ?? [];
-                const reprovada = !!op.motivo_reprovacao;
-                const isPigma = op.marca === 'Pigma';
-                const aguardandoPigma = isPigma && !!op.pigma_conferido_em && !op.pigma_concluido_em;
-                const concluidoPigma = isPigma && !!op.pigma_concluido_em;
-                const semConferencia = isPigma && !op.pigma_conferido_em;
-                return (
-                  <div
-                    key={op.id}
-                    className={`rounded-xl border bg-card p-4 space-y-3 shadow-sm ${
-                      aguardandoPigma
-                        ? 'border-amber-300 dark:border-amber-700 bg-amber-50/30 dark:bg-amber-950/10'
-                        : reprovada ? 'border-amber-300 dark:border-amber-700' : 'border-border'
-                    }`}
-                  >
-                    {/* Aviso de reprovada contando volume */}
-                    {reprovada && (
-                      <div className="flex items-start gap-2 rounded-md bg-amber-50 border border-amber-200 dark:bg-amber-950/30 dark:border-amber-800 px-3 py-2.5">
-                        <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                        <div className="space-y-0.5">
-                          <p className="text-xs font-bold text-amber-700 dark:text-amber-400">
-                            Questionar qualidade sobre entrar no semiacabado
-                          </p>
-                          <p className="text-xs text-amber-600 dark:text-amber-500">{op.motivo_reprovacao}</p>
-                        </div>
-                      </div>
-                    )}
+              {ordensZCFiltradas.map(op => renderCard(op, stripeZC))}
+            </div>
+          )}
+        </div>
+      )}
 
-                    {/* Dados da OP */}
-                    <div className="flex items-start justify-between gap-4 flex-wrap">
-                      <div className="space-y-2 min-w-0 flex-1">
-
-                        {/* Lote em destaque + produto */}
-                        <div className="flex items-center gap-3 flex-wrap">
-                          <div className="flex flex-col items-center leading-none bg-primary/10 border border-primary/20 rounded-lg px-3 py-1.5 shrink-0">
-                            <span className="text-[10px] font-semibold uppercase tracking-widest text-primary/70">Lote</span>
-                            <span className="text-2xl font-black tracking-tight text-primary tabular-nums">{op.lote}</span>
-                          </div>
-                          <div className="space-y-0.5 min-w-0">
-                            {op.marca && <MarcaBadge marca={op.marca} />}
-                            <p className="font-bold text-base leading-tight">{op.produto}</p>
-                            <p className="text-xs text-muted-foreground">
-                              Liberada em{' '}
-                              <span className="font-medium text-foreground">{fmtData(op.data_conclusao)}</span>
-                            </p>
-                          </div>
-                        </div>
-
-                        {/* Embalagens empilhadas */}
-                        {(() => {
-                          const linhas = calcEmbalagens(regs);
-                          const totalKg = linhas.reduce((s, l) => s + l.qty * l.peso, 0);
-                          const totalUnid = linhas.reduce((s, l) => s + l.qty, 0);
-                          return linhas.length > 0 ? (
-                            <div className="text-xs space-y-0.5">
-                              <p className="text-muted-foreground font-medium mb-1">Embalagens:</p>
-                              {linhas.map(l => (
-                                <p key={l.peso} className="font-mono pl-2">
-                                  <span className="font-bold text-foreground">{l.qty}</span>
-                                  <span className="text-muted-foreground"> × </span>
-                                  <span className="font-bold text-foreground">{l.peso} kg</span>
-                                </p>
-                              ))}
-                              <p className="pl-2 pt-1 mt-1 border-t border-green-200 dark:border-green-900 font-bold text-green-700 dark:text-green-400">
-                                Total: {totalKg} kg
-                                <span className="ml-2 font-normal text-muted-foreground">· {totalUnid} un.</span>
-                              </p>
-                            </div>
-                          ) : (
-                            <p className="text-xs text-muted-foreground italic">Sem registro de embalagens</p>
-                          );
-                        })()}
-
-                        {/* Pigma concluído: info */}
-                        {concluidoPigma && (
-                          <div className="flex items-center gap-1.5 text-xs text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-900 rounded-md px-2 py-1.5">
-                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                            <span>
-                              Concluído pela Pigma em{' '}
-                              <span className="font-semibold">{fmtData(op.pigma_concluido_em)}</span>
-                              {op.pigma_concluido_por && (
-                                <> por <span className="font-semibold">{op.pigma_concluido_por}</span></>
-                              )}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="flex flex-col gap-2 shrink-0">
-                        {/* ── OPs Pigma: aguardando Pigma concluir ── */}
-                        {aguardandoPigma && (
-                          <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-lg px-3 py-2">
-                            <Clock className="h-3.5 w-3.5 shrink-0" />
-                            Aguardando Pigma
-                          </div>
-                        )}
-                        {aguardandoPigma && papel === 'gestor' && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => { setConfirmDevolver(op); setMotivoDevolver(''); }}
-                            className="gap-1.5 text-destructive border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
-                          >
-                            <Undo2 className="h-3.5 w-3.5" />
-                            Devolver
-                          </Button>
-                        )}
-
-                        {/* ── OPs Pigma: aguarda conferência ── */}
-                        {semConferencia && (
-                          <Button
-                            size="sm"
-                            onClick={() => setConfirmConferido(op)}
-                            disabled={conferindo.has(op.id)}
-                            className="gap-1.5 bg-blue-600 hover:bg-blue-700 text-white"
-                          >
-                            {conferindo.has(op.id)
-                              ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              : <ClipboardCheck className="h-3.5 w-3.5" />}
-                            Conferido
-                          </Button>
-                        )}
-                        {semConferencia && papel === 'gestor' && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => { setConfirmDevolver(op); setMotivoDevolver(''); }}
-                            className="gap-1.5 text-destructive border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
-                          >
-                            <Undo2 className="h-3.5 w-3.5" />
-                            Devolver
-                          </Button>
-                        )}
-
-                        {/* ── OPs Pigma concluídas: botão Baixar normal ── */}
-                        {concluidoPigma && (
-                          <Button
-                            size="sm"
-                            onClick={() => setConfirmBaixar(op)}
-                            disabled={baixando.has(op.id)}
-                            className="gap-1.5 bg-green-600 hover:bg-green-700 text-white"
-                          >
-                            {baixando.has(op.id)
-                              ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              : <CheckCircle2 className="h-3.5 w-3.5" />}
-                            Baixar
-                          </Button>
-                        )}
-                        {concluidoPigma && papel === 'gestor' && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => { setConfirmDevolver(op); setMotivoDevolver(''); }}
-                            className="gap-1.5 text-destructive border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
-                          >
-                            <Undo2 className="h-3.5 w-3.5" />
-                            Devolver
-                          </Button>
-                        )}
-
-                        {/* ── OPs não-Pigma: botão Baixar normal ── */}
-                        {!isPigma && (
-                          <Button
-                            size="sm"
-                            onClick={() => setConfirmBaixar(op)}
-                            disabled={baixando.has(op.id)}
-                            className="gap-1.5 bg-green-600 hover:bg-green-700 text-white"
-                          >
-                            {baixando.has(op.id)
-                              ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              : <CheckCircle2 className="h-3.5 w-3.5" />}
-                            Baixar
-                          </Button>
-                        )}
-                        {!isPigma && papel === 'gestor' && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => { setConfirmDevolver(op); setMotivoDevolver(''); }}
-                            className="gap-1.5 text-destructive border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
-                          >
-                            <Undo2 className="h-3.5 w-3.5" />
-                            Devolver
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+      {/* ── ABA: PIGMA ── */}
+      {aba === 'pigma' && (
+        <div className="space-y-4">
+          <div className="relative max-w-sm">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input value={busca} onChange={e => setBusca(e.target.value)}
+              placeholder="Buscar por lote ou produto..." className="pl-9" />
+          </div>
+          {loading ? (
+            <div className="flex items-center justify-center h-48"><Loader2 className="h-7 w-7 animate-spin text-primary" /></div>
+          ) : ordensPigmaFiltradas.length === 0 ? (
+            <div className="rounded-lg border bg-card py-14 text-center space-y-2">
+              <CheckCircle2 className="h-9 w-9 text-green-500 mx-auto" />
+              <p className="text-muted-foreground text-sm font-medium">
+                {busca ? 'Nenhuma OP encontrada.' : 'Tudo certo — nenhuma OP Pigma pendente.'}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {ordensPigmaFiltradas.map(op => renderCard(op, stripePigma))}
             </div>
           )}
         </div>
@@ -573,20 +557,35 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
       {/* ── ABA: BAIXADAS ── */}
       {aba === 'baixadas' && (
         <div className="space-y-4">
-          <div className="relative max-w-sm">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              value={buscaBaixadas}
-              onChange={e => setBuscaBaixadas(e.target.value)}
-              placeholder="Buscar por lote ou produto..."
-              className="pl-9"
-            />
+
+          {/* Busca + filtro de marca */}
+          <div className="flex flex-wrap gap-3 items-center">
+            <div className="relative max-w-sm flex-1 min-w-48">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input value={buscaBaixadas} onChange={e => setBuscaBaixadas(e.target.value)}
+                placeholder="Buscar por lote ou produto..." className="pl-9" />
+            </div>
+            <div className="flex gap-1 rounded-lg border border-border p-0.5 bg-muted/40 text-xs font-semibold">
+              {(['todas', 'zc', 'pigma'] as FiltroBaixadas[]).map(f => (
+                <button
+                  key={f}
+                  onClick={() => setFiltroBaixadas(f)}
+                  className={`px-3 py-1.5 rounded-md transition-colors ${
+                    filtroBaixadas === f
+                      ? f === 'zc'    ? 'bg-white dark:bg-zinc-800 text-red-700 dark:text-red-400 shadow-sm'
+                      : f === 'pigma' ? 'bg-white dark:bg-zinc-800 text-pink-600 dark:text-pink-400 shadow-sm'
+                      :                 'bg-white dark:bg-zinc-800 text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {f === 'todas' ? 'Todas' : f === 'zc' ? 'Zan Collor' : 'Pigma'}
+                </button>
+              ))}
+            </div>
           </div>
 
           {loadingBaixadas ? (
-            <div className="flex items-center justify-center h-48">
-              <Loader2 className="h-7 w-7 animate-spin text-primary" />
-            </div>
+            <div className="flex items-center justify-center h-48"><Loader2 className="h-7 w-7 animate-spin text-primary" /></div>
           ) : baixadasFiltradas.length === 0 ? (
             <div className="rounded-lg border bg-card py-12 text-center text-muted-foreground text-sm">
               {buscaBaixadas ? 'Nenhuma OP encontrada.' : 'Nenhuma OP baixada nos últimos 30 dias.'}
@@ -604,38 +603,39 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
                   </tr>
                 </thead>
                 <tbody className="divide-y">
-                  {baixadasFiltradas.map(op => (
-                    <tr key={op.id} className="hover:bg-muted/30 transition-colors">
-                      <td className="px-4 py-2.5">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          {op.marca && <MarcaBadge marca={op.marca} />}
-                          <span className="font-medium">{op.produto}</span>
-                          {op.motivo_reprovacao && (
-                            <AlertTriangle className="h-3.5 w-3.5 text-amber-500 shrink-0" title={`Reprovada: ${op.motivo_reprovacao}`} />
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-4 py-2.5 font-mono text-muted-foreground">{op.lote}</td>
-                      <td className="px-4 py-2.5 text-muted-foreground tabular-nums">{fmtData(op.expedicao_baixada_em)}</td>
-                      <td className="px-4 py-2.5 text-muted-foreground">{op.expedicao_baixada_por ?? '—'}</td>
-                      {papel === 'gestor' && (
+                  {baixadasFiltradas.map(op => {
+                    const isRowPigma = op.marca === 'Pigma';
+                    return (
+                      <tr key={op.id} className="hover:bg-muted/30 transition-colors"
+                        style={{ boxShadow: isRowPigma ? 'inset 3px 0 0 0 #ec4899' : 'inset 3px 0 0 0 #ef4444' }}
+                      >
                         <td className="px-4 py-2.5">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => setConfirmDesfazer(op)}
-                            disabled={desfazendo.has(op.id)}
-                            className="h-7 text-xs text-muted-foreground hover:text-destructive gap-1"
-                          >
-                            {desfazendo.has(op.id)
-                              ? <Loader2 className="h-3 w-3 animate-spin" />
-                              : <RotateCcw className="h-3 w-3" />}
-                            Desfazer
-                          </Button>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {op.marca && <MarcaBadge marca={op.marca} />}
+                            <span className="font-medium">{op.produto}</span>
+                            {op.motivo_reprovacao && (
+                              <AlertTriangle className="h-3.5 w-3.5 text-amber-500 shrink-0" title={`Reprovada: ${op.motivo_reprovacao}`} />
+                            )}
+                          </div>
                         </td>
-                      )}
-                    </tr>
-                  ))}
+                        <td className="px-4 py-2.5 font-mono text-muted-foreground">{op.lote}</td>
+                        <td className="px-4 py-2.5 text-muted-foreground tabular-nums">{fmtData(op.expedicao_baixada_em)}</td>
+                        <td className="px-4 py-2.5 text-muted-foreground">{op.expedicao_baixada_por ?? '—'}</td>
+                        {papel === 'gestor' && (
+                          <td className="px-4 py-2.5">
+                            <Button size="sm" variant="ghost"
+                              onClick={() => setConfirmDesfazer(op)}
+                              disabled={desfazendo.has(op.id)}
+                              className="h-7 text-xs text-muted-foreground hover:text-destructive gap-1"
+                            >
+                              {desfazendo.has(op.id) ? <Loader2 className="h-3 w-3 animate-spin" /> : <RotateCcw className="h-3 w-3" />}
+                              Desfazer
+                            </Button>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -654,10 +654,8 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => { if (confirmConferido) conferir(confirmConferido); }}
-              className="bg-blue-600 hover:bg-blue-700 text-white"
-            >
+            <AlertDialogAction onClick={() => { if (confirmConferido) conferir(confirmConferido); }}
+              className="bg-blue-600 hover:bg-blue-700 text-white">
               Confirmar
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -675,27 +673,21 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
                   <div className="flex items-start gap-2 rounded-md bg-amber-50 border border-amber-200 dark:bg-amber-950/30 dark:border-amber-800 px-3 py-2.5">
                     <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                     <div className="space-y-0.5">
-                      <p className="text-xs font-bold text-amber-700 dark:text-amber-400">
-                        Questionar qualidade sobre entrar no semiacabado
-                      </p>
+                      <p className="text-xs font-bold text-amber-700 dark:text-amber-400">Questionar qualidade sobre entrar no semiacabado</p>
                       <p className="text-xs text-amber-600 dark:text-amber-500">{confirmBaixar.motivo_reprovacao}</p>
                     </div>
                   </div>
                 )}
                 <p className="text-sm">
-                  Confirma que a OP{' '}
-                  <strong>Lote {confirmBaixar?.lote}</strong>{' '}
-                  — {confirmBaixar?.produto} foi baixada no TID?
+                  Confirma que a OP <strong>Lote {confirmBaixar?.lote}</strong> — {confirmBaixar?.produto} foi baixada no TID?
                 </p>
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => { if (confirmBaixar) baixar(confirmBaixar); setConfirmBaixar(null); }}
-              className="bg-green-600 hover:bg-green-700 text-white"
-            >
+            <AlertDialogAction onClick={() => { if (confirmBaixar) baixar(confirmBaixar); setConfirmBaixar(null); }}
+              className="bg-green-600 hover:bg-green-700 text-white">
               Confirmar Baixa
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -708,16 +700,13 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
           <AlertDialogHeader>
             <AlertDialogTitle>Desfazer baixa</AlertDialogTitle>
             <AlertDialogDescription>
-              Desfazer a baixa da OP <strong>Lote {confirmDesfazer?.lote}</strong>?
-              Ela voltará para a lista de pendentes.
+              Desfazer a baixa da OP <strong>Lote {confirmDesfazer?.lote}</strong>? Ela voltará para a lista de pendentes.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => { if (confirmDesfazer) desfazer(confirmDesfazer); setConfirmDesfazer(null); }}
-              className="bg-destructive hover:bg-destructive/90 text-destructive-foreground"
-            >
+            <AlertDialogAction onClick={() => { if (confirmDesfazer) desfazer(confirmDesfazer); setConfirmDesfazer(null); }}
+              className="bg-destructive hover:bg-destructive/90 text-destructive-foreground">
               Desfazer
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -734,24 +723,13 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
             </DialogDescription>
           </DialogHeader>
           <div className="py-2">
-            <Textarea
-              value={motivoDevolver}
-              onChange={e => setMotivoDevolver(e.target.value)}
-              placeholder="Motivo da devolução..."
-              className="resize-none"
-              rows={3}
-              autoFocus
-            />
+            <Textarea value={motivoDevolver} onChange={e => setMotivoDevolver(e.target.value)}
+              placeholder="Motivo da devolução..." className="resize-none" rows={3} autoFocus />
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => { setConfirmDevolver(null); setMotivoDevolver(''); }}>
-              Cancelar
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={!motivoDevolver.trim() || devolvendo}
-              onClick={() => { if (confirmDevolver) devolverParaLiberacao(confirmDevolver); }}
-            >
+            <Button variant="outline" onClick={() => { setConfirmDevolver(null); setMotivoDevolver(''); }}>Cancelar</Button>
+            <Button variant="destructive" disabled={!motivoDevolver.trim() || devolvendo}
+              onClick={() => { if (confirmDevolver) devolverParaLiberacao(confirmDevolver); }}>
               {devolvendo ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
               Confirmar devolução
             </Button>
