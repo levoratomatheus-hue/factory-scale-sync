@@ -14,7 +14,7 @@ import { toast } from '@/hooks/use-toast';
 import { MarcaBadge } from '@/components/MarcaBadge';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { Loader2, Search, Truck, RefreshCw, AlertTriangle, CheckCircle2, RotateCcw, Undo2 } from 'lucide-react';
+import { Loader2, Search, Truck, RefreshCw, AlertTriangle, CheckCircle2, RotateCcw, Undo2, Clock, ClipboardCheck } from 'lucide-react';
 
 // OPs concluídas a partir desta data entram na expedição
 const EXPEDICAO_INICIO = '2026-12-02';
@@ -28,6 +28,10 @@ interface OrdemExp {
   quantidade: number | null;
   quantidade_real: number | null;
   motivo_reprovacao: string | null;
+  pigma_conferido_em: string | null;
+  pigma_conferido_por: string | null;
+  pigma_concluido_em: string | null;
+  pigma_concluido_por: string | null;
 }
 
 interface OrdemBaixada extends OrdemExp {
@@ -98,6 +102,8 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
   const [confirmDevolver, setConfirmDevolver] = useState<OrdemExp | null>(null);
   const [motivoDevolver, setMotivoDevolver] = useState('');
   const [devolvendo, setDevolvendo] = useState(false);
+  const [confirmConferido, setConfirmConferido] = useState<OrdemExp | null>(null);
+  const [conferindo, setConferindo] = useState<Set<string>>(new Set());
 
   const instanceId = useRef(`exp-${Math.random().toString(36).slice(2)}`);
   const abaRef = useRef(aba);
@@ -106,7 +112,7 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
   const fetchPendentes = useCallback(async () => {
     const { data, error } = await (supabase as any)
       .from('ordens')
-      .select('id, produto, marca, lote, data_conclusao, quantidade, quantidade_real, motivo_reprovacao')
+      .select('id, produto, marca, lote, data_conclusao, quantidade, quantidade_real, motivo_reprovacao, pigma_conferido_em, pigma_conferido_por, pigma_concluido_em, pigma_concluido_por')
       .eq('status', 'concluido')
       .is('expedicao_baixada_em', null)
       .or('eh_acerto.is.null,eh_acerto.eq.false')
@@ -210,6 +216,28 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
     toast({ title: `OP Lote ${op.lote} baixada com sucesso` });
   }
 
+  async function conferir(op: OrdemExp) {
+    setConferindo(prev => new Set(prev).add(op.id));
+    const { error } = await (supabase as any)
+      .from('ordens')
+      .update({
+        pigma_conferido_em: new Date().toISOString(),
+        pigma_conferido_por: perfilNome,
+      })
+      .eq('id', op.id);
+    setConferindo(prev => { const s = new Set(prev); s.delete(op.id); return s; });
+    if (error) {
+      toast({ title: 'Erro ao registrar conferência', description: error.message, variant: 'destructive' });
+      return;
+    }
+    setOrdens(prev => prev.map(o => o.id === op.id
+      ? { ...o, pigma_conferido_em: new Date().toISOString(), pigma_conferido_por: perfilNome }
+      : o
+    ));
+    toast({ title: `OP Lote ${op.lote} conferida e enviada para a Pigma` });
+    setConfirmConferido(null);
+  }
+
   async function desfazer(op: OrdemBaixada) {
     setDesfazendo(prev => new Set(prev).add(op.id));
     const { error } = await (supabase as any)
@@ -238,7 +266,7 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
     }
     const { error } = await (supabase as any)
       .from('ordens')
-      .update({ status: 'aguardando_liberacao', data_conclusao: null, expedicao_baixada_em: null, expedicao_baixada_por: null })
+      .update({ status: 'aguardando_liberacao', data_conclusao: null, expedicao_baixada_em: null, expedicao_baixada_por: null, pigma_conferido_em: null, pigma_conferido_por: null, pigma_concluido_em: null, pigma_concluido_por: null })
       .eq('id', op.id);
     if (error) {
       toast({ title: 'Erro ao atualizar status', description: error.message, variant: 'destructive' });
@@ -349,12 +377,16 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
               {ordensFiltradas.map(op => {
                 const regs = registros[op.id] ?? [];
                 const reprovada = !!op.motivo_reprovacao;
+                const isPigma = op.marca === 'Pigma';
+                const aguardandoPigma = isPigma && !!op.pigma_conferido_em && !op.pigma_concluido_em;
+                const concluidoPigma = isPigma && !!op.pigma_concluido_em;
+                const semConferencia = isPigma && !op.pigma_conferido_em;
                 return (
                   <div
                     key={op.id}
-                    className={`rounded-xl border bg-card p-4 space-y-3 shadow-sm ${
+                    className={`rounded-xl border bg-card p-4 space-y-3 shadow-sm transition-opacity ${
                       reprovada ? 'border-amber-300 dark:border-amber-700' : 'border-border'
-                    }`}
+                    } ${aguardandoPigma ? 'opacity-60' : ''}`}
                   >
                     {/* Aviso de reprovada contando volume */}
                     {reprovada && (
@@ -411,21 +443,106 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
                             <p className="text-xs text-muted-foreground italic">Sem registro de embalagens</p>
                           );
                         })()}
+
+                        {/* Pigma concluído: info */}
+                        {concluidoPigma && (
+                          <div className="flex items-center gap-1.5 text-xs text-green-700 dark:text-green-400 bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-900 rounded-md px-2 py-1.5">
+                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                            <span>
+                              Concluído pela Pigma em{' '}
+                              <span className="font-semibold">{fmtData(op.pigma_concluido_em)}</span>
+                              {op.pigma_concluido_por && (
+                                <> por <span className="font-semibold">{op.pigma_concluido_por}</span></>
+                              )}
+                            </span>
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex flex-col gap-2 shrink-0">
-                        <Button
-                          size="sm"
-                          onClick={() => setConfirmBaixar(op)}
-                          disabled={baixando.has(op.id)}
-                          className="gap-1.5 bg-green-600 hover:bg-green-700 text-white"
-                        >
-                          {baixando.has(op.id)
-                            ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            : <CheckCircle2 className="h-3.5 w-3.5" />}
-                          Baixar
-                        </Button>
-                        {papel === 'gestor' && (
+                        {/* ── OPs Pigma: aguardando Pigma concluir ── */}
+                        {aguardandoPigma && (
+                          <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-lg px-3 py-2">
+                            <Clock className="h-3.5 w-3.5 shrink-0" />
+                            Aguardando Pigma
+                          </div>
+                        )}
+                        {aguardandoPigma && papel === 'gestor' && (
+                          <Button size="sm" variant="outline" disabled
+                            className="gap-1.5 text-destructive border-destructive/40 opacity-50"
+                          >
+                            <Undo2 className="h-3.5 w-3.5" />
+                            Devolver
+                          </Button>
+                        )}
+
+                        {/* ── OPs Pigma: aguarda conferência ── */}
+                        {semConferencia && (
+                          <Button
+                            size="sm"
+                            onClick={() => setConfirmConferido(op)}
+                            disabled={conferindo.has(op.id)}
+                            className="gap-1.5 bg-blue-600 hover:bg-blue-700 text-white"
+                          >
+                            {conferindo.has(op.id)
+                              ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              : <ClipboardCheck className="h-3.5 w-3.5" />}
+                            Conferido
+                          </Button>
+                        )}
+                        {semConferencia && papel === 'gestor' && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => { setConfirmDevolver(op); setMotivoDevolver(''); }}
+                            className="gap-1.5 text-destructive border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
+                          >
+                            <Undo2 className="h-3.5 w-3.5" />
+                            Devolver
+                          </Button>
+                        )}
+
+                        {/* ── OPs Pigma concluídas: botão Baixar normal ── */}
+                        {concluidoPigma && (
+                          <Button
+                            size="sm"
+                            onClick={() => setConfirmBaixar(op)}
+                            disabled={baixando.has(op.id)}
+                            className="gap-1.5 bg-green-600 hover:bg-green-700 text-white"
+                          >
+                            {baixando.has(op.id)
+                              ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              : <CheckCircle2 className="h-3.5 w-3.5" />}
+                            Baixar
+                          </Button>
+                        )}
+                        {concluidoPigma && papel === 'gestor' && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => { setConfirmDevolver(op); setMotivoDevolver(''); }}
+                            className="gap-1.5 text-destructive border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
+                          >
+                            <Undo2 className="h-3.5 w-3.5" />
+                            Devolver
+                          </Button>
+                        )}
+
+                        {/* ── OPs não-Pigma: botão Baixar normal ── */}
+                        {!isPigma && (
+                          <Button
+                            size="sm"
+                            onClick={() => setConfirmBaixar(op)}
+                            disabled={baixando.has(op.id)}
+                            className="gap-1.5 bg-green-600 hover:bg-green-700 text-white"
+                          >
+                            {baixando.has(op.id)
+                              ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              : <CheckCircle2 className="h-3.5 w-3.5" />}
+                            Baixar
+                          </Button>
+                        )}
+                        {!isPigma && papel === 'gestor' && (
                           <Button
                             size="sm"
                             variant="outline"
@@ -518,6 +635,27 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
           )}
         </div>
       )}
+
+      {/* ── Dialog: Confirmar Conferido (Pigma) ── */}
+      <AlertDialog open={!!confirmConferido} onOpenChange={o => { if (!o) setConfirmConferido(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Confirmar conferência</AlertDialogTitle>
+            <AlertDialogDescription>
+              Confirma que a OP <strong>Lote {confirmConferido?.lote}</strong> — {confirmConferido?.produto} foi conferida e será enviada para o painel da Pigma?
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => { if (confirmConferido) conferir(confirmConferido); }}
+              className="bg-blue-600 hover:bg-blue-700 text-white"
+            >
+              Confirmar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* ── Dialog: Confirmar Baixa ── */}
       <AlertDialog open={!!confirmBaixar} onOpenChange={o => { if (!o) setConfirmBaixar(null); }}>

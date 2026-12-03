@@ -54,6 +54,7 @@ const ReunioesOperador              = lazy(() => import('./ReunioesOperador'));
 const GestaoReunioes                = lazy(() => import('./GestaoReunioes'));
 const GestaoRNC                     = lazy(() => import('./GestaoRNC'));
 const PainelExpedicao               = lazy(() => import('./PainelExpedicao'));
+const PainelPigma                   = lazy(() => import('./PainelPigma'));
 import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/hooks/useTheme';
 import { AlertaRelatorioMP } from '@/components/AlertaRelatorioMP';
@@ -99,7 +100,8 @@ type TabGestorId =
   | 'codigos_internos_mp'
   | 'reunioes_gestao'
   | 'rnc'
-  | 'expedicao';
+  | 'expedicao'
+  | 'pigma';
 
 const gruposGestor = [
   {
@@ -140,6 +142,7 @@ const gruposGestor = [
     items: [
       { id: 'liberacao'  as TabGestorId, label: 'Liberação',           icon: ShieldCheck  },
       { id: 'expedicao'  as TabGestorId, label: 'Expedição',           icon: Truck        },
+      { id: 'pigma'      as TabGestorId, label: 'Pigma',               icon: Package      },
       { id: 'rnc'        as TabGestorId, label: 'Reclamações (RNC)',   icon: ClipboardList },
     ],
   },
@@ -221,6 +224,7 @@ const avatarColor: Record<string, string> = {
   desenvolvimento: '#0891b2',
   compras:      '#059669',
   expedicao:    '#d97706',
+  pigma:        '#db2777',
 };
 const papelLabel: Record<string, string> = {
   gestor:       'Gestor',
@@ -230,6 +234,7 @@ const papelLabel: Record<string, string> = {
   desenvolvimento: 'Desenvolvimento',
   compras:      'Compras',
   expedicao:    'Expedição',
+  pigma:        'Pigma',
 };
 
 // Abas que ficam no DOM após a primeira visita (keep-alive).
@@ -256,6 +261,7 @@ const KEEP_ALIVE_TABS = new Set<TabGestorId>([
   'conferencia_estoque',
   'codigos_internos_mp',
   'expedicao',
+  'pigma',
 ]);
 
 // Mantém o componente montado no DOM mas invisível quando a aba não está ativa.
@@ -926,6 +932,78 @@ export default function Index() {
             <ErrorBoundary>
               <Suspense fallback={<div className="flex items-center justify-center h-64"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>}>
                 <PainelExpedicao perfilNome={perfil.nome} papel={perfil.papel} />
+              </Suspense>
+            </ErrorBoundary>
+          </main>
+        </SidebarInset>
+      </SidebarProvider>
+    );
+  }
+
+  if (perfil.papel === 'pigma') {
+    return (
+      <SidebarProvider>
+        <Sidebar collapsible="icon">
+          <SidebarHeader className="border-b">
+            <div className="flex items-center">
+              <SidebarTrigger className="shrink-0 ml-1 group-data-[collapsible=icon]:mx-auto" />
+              <button onClick={goHome} className="flex-1 min-w-0 text-left px-2 py-2 hover:opacity-70 transition-opacity group-data-[collapsible=icon]:hidden">
+                <div className="flex items-center gap-1.5">
+                  <Factory className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" />
+                  <span className="text-sm font-bold tracking-wide text-gray-800 dark:text-gray-200">
+                    Gestão Industrial
+                  </span>
+                </div>
+              </button>
+              <button onClick={goHome} title="Início" className="shrink-0 mr-2 p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors group-data-[collapsible=icon]:hidden">
+                <Home className="h-4 w-4" />
+              </button>
+            </div>
+          </SidebarHeader>
+          <SidebarContent>
+            <SidebarGroup>
+              <SidebarGroupLabel className="flex items-center gap-1.5 text-[10px] font-bold tracking-widest uppercase px-2">
+                <Package className="h-3 w-3 shrink-0" />
+                Pigma
+              </SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  <SidebarMenuItem>
+                    <SidebarMenuButton isActive tooltip="Pigma" size="sm">
+                      <Package className="h-3.5 w-3.5 shrink-0" />
+                      <span>Pigma</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          </SidebarContent>
+          <SidebarFooter className="border-t">
+            <UserProfile nome={perfil.nome} papel={perfil.papel} email={email} />
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton tooltip={theme === 'dark' ? 'Modo claro' : 'Modo escuro'} onClick={toggleTheme}>
+                  {theme === 'dark' ? <Sun className="h-4 w-4 shrink-0" /> : <Moon className="h-4 w-4 shrink-0" />}
+                  <span>{theme === 'dark' ? 'Modo claro' : 'Modo escuro'}</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton tooltip="Sair" onClick={logout}>
+                  <LogOut className="h-4 w-4 shrink-0" />
+                  <span>Sair</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarFooter>
+        </Sidebar>
+        <SidebarInset className="overflow-x-hidden">
+          <div className="flex items-center gap-2 px-3 h-12 border-b bg-background sticky top-0 z-10 md:hidden shrink-0">
+            <SidebarTrigger />
+          </div>
+          <main className="p-3 sm:p-6 overflow-x-hidden">
+            <ErrorBoundary>
+              <Suspense fallback={<div className="flex items-center justify-center h-64"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>}>
+                <PainelPigma perfilNome={perfil.nome} papel={perfil.papel} />
               </Suspense>
             </ErrorBoundary>
           </main>
@@ -1658,6 +1736,13 @@ export default function Index() {
                 <KeepAlive active={activeTab === 'expedicao'}>
                   <Suspense fallback={TAB_LOADING}>
                     <PainelExpedicao perfilNome={perfil.nome} papel={perfil.papel} />
+                  </Suspense>
+                </KeepAlive>
+              )}
+              {mountedTabs.has('pigma') && (
+                <KeepAlive active={activeTab === 'pigma'}>
+                  <Suspense fallback={TAB_LOADING}>
+                    <PainelPigma perfilNome={perfil.nome} papel={perfil.papel} />
                   </Suspense>
                 </KeepAlive>
               )}
