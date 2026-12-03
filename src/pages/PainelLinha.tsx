@@ -126,11 +126,6 @@ const OrdemFilaCard = memo(function OrdemFilaCard({
             {ordem.data_reprovacao && (
               <span className="rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400 px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap">Reprocesso</span>
             )}
-            {deveMisturarNaLinha && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-300 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap">
-                <RefreshCw className="h-3 w-3 shrink-0" />Misturar na linha
-              </span>
-            )}
           </div>
           <div className="text-xs text-muted-foreground flex items-center gap-1.5 flex-wrap">
             Lote {ordem.lote} · {formatKg(ordem.quantidade)} kg
@@ -147,6 +142,17 @@ const OrdemFilaCard = memo(function OrdemFilaCard({
           {ordem.data_reprovacao && ordem.motivo_reprovacao && (
             <div className="text-xs text-red-700 dark:text-red-400 mt-0.5 truncate">✖ {ordem.motivo_reprovacao}</div>
           )}
+          {deveMisturarNaLinha && (
+            <div className="flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400 font-medium mt-0.5">
+              <RefreshCw className="h-3 w-3 shrink-0" />
+              Misturar na linha
+              {oleoRec && (
+                <span className="text-muted-foreground font-normal">
+                  {" · "}{calcOleoOP(oleoRec.oleo_litros, oleoRec.base_kg, ordem.quantidade)} L de óleo
+                </span>
+              )}
+            </div>
+          )}
         </div>
         {!emLinha && (
           <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
@@ -158,16 +164,6 @@ const OrdemFilaCard = memo(function OrdemFilaCard({
         )}
       </div>
 
-      {/* Linha de óleo — só quando deve misturar na linha e há registro */}
-      {deveMisturarNaLinha && oleoRec && (
-        <div className="ml-11 flex items-center gap-2 rounded-md bg-amber-100 border border-amber-200 dark:bg-amber-900/20 dark:border-amber-700 px-3 py-1.5 text-sm text-amber-800 dark:text-amber-300">
-          <Droplet className="h-3.5 w-3.5 shrink-0" />
-          <span>
-            Óleo: <span className="font-semibold">{fmtL(oleoRec.oleo_litros)} L</span> / {oleoRec.base_kg} kg →
-            nesta OP: <span className="font-bold">{calcOleoOP(oleoRec.oleo_litros, oleoRec.base_kg, ordem.quantidade)} L</span>
-          </span>
-        </div>
-      )}
     </div>
   );
 });
