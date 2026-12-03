@@ -254,7 +254,7 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
   // ── Render helpers ────────────────────────────────────────────────────────
 
   // Faixa lateral colorida via inset box-shadow (não desloca conteúdo)
-  const stripeZC    = { boxShadow: 'inset 4px 0 0 0 #ef4444' } as React.CSSProperties;
+  const stripeZC    = { boxShadow: 'inset 4px 0 0 0 #3b82f6' } as React.CSSProperties;
   const stripePigma = { boxShadow: 'inset 4px 0 0 0 #ec4899' } as React.CSSProperties;
 
   function renderCard(op: OrdemExp, stripe: React.CSSProperties) {
@@ -454,15 +454,15 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
           onClick={() => setAba('zc')}
           className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors -mb-px whitespace-nowrap ${
             aba === 'zc'
-              ? 'border-red-600 text-red-700 dark:text-red-400'
-              : 'border-transparent text-muted-foreground hover:text-red-600 dark:hover:text-red-400 hover:border-red-300'
+              ? 'border-blue-600 text-blue-700 dark:text-blue-400'
+              : 'border-transparent text-muted-foreground hover:text-blue-600 dark:hover:text-blue-400 hover:border-blue-300'
           }`}
         >
           Zan Collor
           {ordensZC.length > 0 && (
             <span className={`ml-1.5 inline-flex items-center justify-center rounded-full px-1.5 py-0.5 text-xs font-bold tabular-nums ${
               aba === 'zc'
-                ? 'bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-400'
+                ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-400'
                 : 'bg-muted text-muted-foreground'
             }`}>
               {ordensZC.length}
@@ -572,7 +572,7 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
                   onClick={() => setFiltroBaixadas(f)}
                   className={`px-3 py-1.5 rounded-md transition-colors ${
                     filtroBaixadas === f
-                      ? f === 'zc'    ? 'bg-white dark:bg-zinc-800 text-red-700 dark:text-red-400 shadow-sm'
+                      ? f === 'zc'    ? 'bg-white dark:bg-zinc-800 text-blue-700 dark:text-blue-400 shadow-sm'
                       : f === 'pigma' ? 'bg-white dark:bg-zinc-800 text-pink-600 dark:text-pink-400 shadow-sm'
                       :                 'bg-white dark:bg-zinc-800 text-foreground shadow-sm'
                       : 'text-muted-foreground hover:text-foreground'
@@ -607,7 +607,7 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
                     const isRowPigma = op.marca === 'Pigma';
                     return (
                       <tr key={op.id} className="hover:bg-muted/30 transition-colors"
-                        style={{ boxShadow: isRowPigma ? 'inset 3px 0 0 0 #ec4899' : 'inset 3px 0 0 0 #ef4444' }}
+                        style={{ boxShadow: isRowPigma ? 'inset 3px 0 0 0 #ec4899' : 'inset 3px 0 0 0 #3b82f6' }}
                       >
                         <td className="px-4 py-2.5">
                           <div className="flex items-center gap-2 flex-wrap">
