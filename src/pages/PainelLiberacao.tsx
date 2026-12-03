@@ -1164,10 +1164,10 @@ export default function PainelLiberacao() {
                       // Data de fabricação: último registro diário → data_conclusao → hoje
                       const ultimoReg = regs.length > 0 ? regs[regs.length - 1] : null;
                       const dataProd = ultimoReg?.data
-                        ? new Date(ultimoReg.data + 'T12:00:00').toLocaleDateString('pt-BR')
+                        ? new Date(ultimoReg.data + 'T12:00:00').toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
                         : ordem.data_conclusao
-                        ? new Date(ordem.data_conclusao).toLocaleDateString('pt-BR')
-                        : new Date().toLocaleDateString('pt-BR');
+                        ? new Date(ordem.data_conclusao).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
+                        : new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
                       const { imprimirEtiquetaLiberacao } = await import('@/lib/printEtiqueta');
                       imprimirEtiquetaLiberacao({
                         produto: ordem.produto,

@@ -12,8 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { toast } from '@/hooks/use-toast';
 import { MarcaBadge } from '@/components/MarcaBadge';
-import { format } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
+import { formatDataHora } from '@/lib/utils';
 import { Loader2, Search, Truck, RefreshCw, AlertTriangle, CheckCircle2, RotateCcw, Undo2, Clock, ClipboardCheck } from 'lucide-react';
 
 const EXPEDICAO_INICIO = '2026-12-02';
@@ -61,10 +60,7 @@ function calcEmbalagens(registros: any[]): EmbalagemLinha[] {
   return [...totais.entries()].sort((a, b) => b[0] - a[0]).map(([peso, qty]) => ({ peso, qty }));
 }
 
-function fmtData(iso: string | null) {
-  if (!iso) return '—';
-  try { return format(new Date(iso), 'dd/MM/yyyy HH:mm', { locale: ptBR }); } catch { return '—'; }
-}
+const fmtData = formatDataHora;
 
 // ── Componente ────────────────────────────────────────────────────────────────
 

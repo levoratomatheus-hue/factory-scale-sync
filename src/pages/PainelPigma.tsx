@@ -8,8 +8,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { toast } from '@/hooks/use-toast';
 import { MarcaBadge } from '@/components/MarcaBadge';
-import { format } from 'date-fns';
-import { ptBR } from 'date-fns/locale';
+import { formatDataHora } from '@/lib/utils';
 import {
   Loader2, Search, RefreshCw, CheckCircle2, RotateCcw,
   ChevronDown, ChevronRight, Package, Undo2,
@@ -83,15 +82,8 @@ function calcPesoFinal(op: OrdemPendente, registros: any[]): string {
   return '—';
 }
 
-function fmtData(iso: string | null) {
-  if (!iso) return '—';
-  try { return format(new Date(iso), 'dd/MM HH:mm', { locale: ptBR }); } catch { return '—'; }
-}
-
-function fmtDataLonga(iso: string | null) {
-  if (!iso) return '—';
-  try { return format(new Date(iso), 'dd/MM/yyyy HH:mm', { locale: ptBR }); } catch { return '—'; }
-}
+const fmtData = formatDataHora;
+const fmtDataLonga = formatDataHora;
 
 // ── Componente ────────────────────────────────────────────────────────────────
 
