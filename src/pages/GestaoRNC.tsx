@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Loader2, Plus, FileText, Trash2, Save, ArrowLeft, Search, X, ClipboardList, ImagePlus } from 'lucide-react';
+import { Loader2, Plus, FileText, Trash2, Save, ArrowLeft, Search, X, ClipboardList, ImagePlus, ExternalLink } from 'lucide-react';
 import { comprimirImagem } from '@/lib/imagem';
 
 type Teste = { ensaio: string; equipamento: string; especificacao: string; obtido: string; resultado: string };
@@ -20,7 +20,7 @@ type Rnc = {
   testes: Teste[]; causa_raiz: string; parecer: string; parecer_justificativa: string;
   visita_tecnica: boolean; visita_data: string; visita_responsavel: string; visita_resumo: string;
   acoes: Acao[]; elaborado_por: string; aprovado_por: string;
-  anexos: { path: string; nome: string }[];
+  anexos: { path: string; nome: string; tipo?: string }[];
 };
 type RncLista = { id: string; numero: string; data: string; cliente: string; produto: string | null; lote: string | null; parecer: string | null; origem: string | null; visita_tecnica: boolean | null };
 
@@ -227,7 +227,29 @@ async function gerarPdfRnc(f: Rnc) {
     titulo('Visita técnica');
     campo('Data da visita', fmtData(f.visita_data));
     campo('Responsável', f.visita_responsavel);
-    campo('Resumo da visita', f.visita_resumo);
+    for (const av of f.anexos.filter((a) => a.tipo === 'visita')) {
+      const isImg = !av.path.endsWith('.pdf');
+      if (isImg) {
+        try {
+          const { data: blob, error } = await supabase.storage.from('rnc-anexos').download(av.path);
+          if (error || !blob) throw error;
+          const src = await blobParaDataUrl(blob);
+          const { w, h } = await tamanhoImagem(src);
+          const esc = Math.min(W / w, 230 / h);
+          const iw = w * esc, ih = h * esc;
+          garantir(ih + 10);
+          doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(90, 100, 115);
+          doc.text('Relatório da visita técnica', M, y); y += 4;
+          doc.addImage(src, 'JPEG', M + (W - iw) / 2, y, iw, ih);
+          doc.setTextColor(0, 0, 0); y += ih + 8;
+        } catch { /* skip */ }
+      } else {
+        garantir(8);
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(60, 60, 60);
+        doc.text(pdfTexto(`Relatório da visita técnica anexado: ${av.nome}`), M, y);
+        doc.setTextColor(0, 0, 0); y += 7;
+      }
+    }
   }
 
   // Conclusão e ações
@@ -245,13 +267,14 @@ async function gerarPdfRnc(f: Rnc) {
     }
   }
 
-  // Anexos: cada foto ocupa a largura da página, começando numa página nova
-  if (f.anexos?.length) {
+  // Anexos gerais (exclui os da visita): cada foto ocupa a largura da página, começando numa página nova
+  const anexosGeraisPdf = f.anexos?.filter((a) => a.tipo !== 'visita') ?? [];
+  if (anexosGeraisPdf.length) {
     doc.addPage(); y = 18;
     titulo('Anexos');
-    for (let i = 0; i < f.anexos.length; i++) {
+    for (let i = 0; i < anexosGeraisPdf.length; i++) {
       try {
-        const { data: blob, error } = await supabase.storage.from('rnc-anexos').download(f.anexos[i].path);
+        const { data: blob, error } = await supabase.storage.from('rnc-anexos').download(anexosGeraisPdf[i].path);
         if (error || !blob) throw error;
         const src = await blobParaDataUrl(blob);
         const { w, h } = await tamanhoImagem(src);
@@ -298,8 +321,10 @@ export default function GestaoRNC({ perfilNome }: { perfilNome: string }) {
   const [salvando, setSalvando] = useState(false);
   const [gerando, setGerando] = useState(false);
   const [enviando, setEnviando] = useState(false);
+  const [enviandoVisita, setEnviandoVisita] = useState(false);
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const fileVisitaRef = useRef<HTMLInputElement | null>(null);
 
   // Gera links temporários para mostrar as miniaturas
   useEffect(() => {
@@ -374,7 +399,6 @@ export default function GestaoRNC({ perfilNome }: { perfilNome: string }) {
       visita_tecnica: form.visita_tecnica,
       visita_data: form.visita_tecnica && form.visita_data ? form.visita_data : null,
       visita_responsavel: form.visita_tecnica && form.visita_responsavel.trim() ? form.visita_responsavel.trim() : null,
-      visita_resumo: form.visita_tecnica && form.visita_resumo.trim() ? form.visita_resumo.trim() : null,
       acoes: form.acoes,
       elaborado_por: form.elaborado_por || null, aprovado_por: form.aprovado_por || null,
     };
@@ -436,6 +460,51 @@ export default function GestaoRNC({ perfilNome }: { perfilNome: string }) {
       else { setForm((f) => (f ? { ...f, anexos } : f)); toast({ title: `${novos.length} foto(s) anexada(s)` }); }
     }
     setEnviando(false);
+  };
+
+  const abrirAnexo = async (path: string) => {
+    const { data, error } = await supabase.storage.from('rnc-anexos').createSignedUrl(path, 120);
+    if (error || !data?.signedUrl) { toast({ title: 'Erro ao abrir arquivo', description: error?.message, variant: 'destructive' }); return; }
+    window.open(data.signedUrl, '_blank');
+  };
+
+  const enviarAnexoVisita = async (files: FileList) => {
+    if (!form?.id) return;
+    setEnviandoVisita(true);
+    const novos: { path: string; nome: string; tipo: string }[] = [];
+    for (const file of Array.from(files)) {
+      const isImage = file.type.startsWith('image/');
+      const isPdf = file.type === 'application/pdf';
+      if (!isImage && !isPdf) {
+        toast({ title: `"${file.name}" não é aceito`, description: 'Anexe uma imagem (jpg, png) ou PDF.', variant: 'destructive' });
+        continue;
+      }
+      if (isPdf && file.size > 10 * 1024 * 1024) {
+        toast({ title: 'PDF muito grande', description: `"${file.name}" passa de 10 MB. Reduza o arquivo antes de enviar.`, variant: 'destructive' });
+        continue;
+      }
+      try {
+        let blob: Blob; let contentType: string; let ext: string;
+        if (isImage) {
+          blob = await comprimirImagem(file); contentType = 'image/jpeg'; ext = '.jpg';
+        } else {
+          blob = file; contentType = 'application/pdf'; ext = '.pdf';
+        }
+        const path = `${form.id}/visita-${Date.now()}-${Math.random().toString(36).slice(2, 8)}${ext}`;
+        const { error } = await supabase.storage.from('rnc-anexos').upload(path, blob, { contentType });
+        if (error) throw error;
+        novos.push({ path, nome: file.name, tipo: 'visita' });
+      } catch (e: any) {
+        toast({ title: `Erro ao enviar "${file.name}"`, description: e?.message, variant: 'destructive' });
+      }
+    }
+    if (novos.length) {
+      const anexos = [...form.anexos, ...novos];
+      const { error } = await (supabase as any).from('rnc').update({ anexos }).eq('id', form.id);
+      if (error) toast({ title: 'Erro ao gravar anexo', description: error.message, variant: 'destructive' });
+      else { setForm((f) => (f ? { ...f, anexos } : f)); toast({ title: `${novos.length} arquivo(s) da visita anexado(s)` }); }
+    }
+    setEnviandoVisita(false);
   };
 
   const removerAnexo = async (path: string) => {
@@ -709,15 +778,44 @@ export default function GestaoRNC({ perfilNome }: { perfilNome: string }) {
                 <Input value={form.visita_responsavel} onChange={(e) => set('visita_responsavel', e.target.value)} placeholder="Nome do responsável" />
               </div>
             </div>
-            <div className="space-y-1.5">
-              <Label>Resumo da visita</Label>
-              <Textarea
-                rows={5}
-                value={form.visita_resumo}
-                onChange={(e) => set('visita_resumo', e.target.value)}
-                placeholder="O que foi verificado no cliente, condições do processo e o que foi constatado."
-              />
-            </div>
+
+            {/* Anexo do relatório da visita */}
+            {!form.id ? (
+              <p className="text-sm text-muted-foreground">Salve a RNC para poder anexar o relatório.</p>
+            ) : (
+              <div className="space-y-2">
+                <input
+                  ref={fileVisitaRef}
+                  type="file"
+                  accept="image/jpeg,image/png,application/pdf"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => { if (e.target.files?.length) enviarAnexoVisita(e.target.files); e.target.value = ''; }}
+                />
+                <Button type="button" variant="outline" size="sm" onClick={() => fileVisitaRef.current?.click()} disabled={enviandoVisita}>
+                  {enviandoVisita ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : <ImagePlus className="h-4 w-4 mr-1" />}
+                  Anexar relatório da visita
+                </Button>
+                {form.anexos.filter((a) => a.tipo === 'visita').length > 0 && (
+                  <div className="space-y-1.5">
+                    {form.anexos.filter((a) => a.tipo === 'visita').map((a) => (
+                      <div key={a.path} className="flex items-center gap-2 rounded-md border bg-muted/30 px-3 py-2 text-sm">
+                        <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+                        <span className="truncate flex-1">{a.nome}</span>
+                        <button type="button" onClick={() => abrirAnexo(a.path)}
+                          className="text-muted-foreground hover:text-foreground transition-colors shrink-0" title="Abrir">
+                          <ExternalLink className="h-4 w-4" />
+                        </button>
+                        <button type="button" onClick={() => removerAnexo(a.path)}
+                          className="text-muted-foreground hover:text-destructive transition-colors shrink-0" title="Remover">
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
       </Secao>
@@ -792,9 +890,9 @@ export default function GestaoRNC({ perfilNome }: { perfilNome: string }) {
               </Button>
               <span className="text-xs text-muted-foreground">As fotos são reduzidas antes de enviar e saem no fim do PDF.</span>
             </div>
-            {form.anexos.length > 0 && (
+            {form.anexos.filter((a) => a.tipo !== 'visita').length > 0 && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {form.anexos.map((a, i) => (
+                {form.anexos.filter((a) => a.tipo !== 'visita').map((a, i) => (
                   <div key={a.path} className="rounded-md border overflow-hidden bg-muted">
                     {thumbs[a.path]
                       ? <img src={thumbs[a.path]} alt={a.nome} className="h-32 w-full object-cover" />
