@@ -576,26 +576,6 @@ export default function GestaoRNC({ perfilNome }: { perfilNome: string }) {
           <p className="text-sm text-muted-foreground text-center py-10">Nenhuma RNC registrada.</p>
         ) : (
           <>
-            {/* KPIs rápidos */}
-            <div className="flex gap-2 flex-wrap">
-              {PARECERES.map((p) => {
-                const count = lista.filter((r) => r.parecer === p.value).length;
-                if (!count) return null;
-                return (
-                  <div key={p.value} className={`rounded-lg border px-3 py-2 flex items-center gap-2 text-sm ${p.badgeCls}`}>
-                    <span className="font-bold">{count}</span>
-                    <span className="text-xs">{p.label}</span>
-                  </div>
-                );
-              })}
-              {lista.some((r) => r.visita_tecnica) && (
-                <div className="rounded-lg border bg-card px-3 py-2 flex items-center gap-2 text-sm">
-                  <span className="inline-block h-2 w-2 rounded-full bg-blue-500 shrink-0" />
-                  <span className="font-bold">{lista.filter((r) => r.visita_tecnica).length}</span>
-                  <span className="text-xs text-muted-foreground">Visitas técnicas</span>
-                </div>
-              )}
-            </div>
             <div className="rounded-xl border overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-muted text-muted-foreground">
