@@ -180,7 +180,11 @@ export const EditarOrdemDialog = memo(function EditarOrdemDialog({
 
     setSaving(true);
 
-    const payload = {
+    // Detecta transição requer_mistura: false → true
+    const misturaAtivada = ordem.requer_mistura === false && requerMistura === true;
+    let statusNovoParaHistorico: string | null = null;
+
+    const payload: Record<string, unknown> = {
       quantidade: qtd,
       tamanho_batelada: tamanhoBatelada ? parseFloat(tamanhoBatelada) : null,
       linha: parseInt(linha),
@@ -193,6 +197,27 @@ export const EditarOrdemDialog = memo(function EditarOrdemDialog({
       obs: obsJson,
       tipo_op: tipoOp || null,
     };
+
+    if (misturaAtivada) {
+      const st = ordem.status;
+      if (st === "em_linha") {
+        // Avisa mas não bloqueia nem muda status
+        toast({
+          title: "A OP já foi iniciada na linha",
+          description: "Use o botão 'Enviar para mistura' na Programação se quiser voltar.",
+          variant: "destructive",
+        });
+      } else if (st === "aguardando_linha") {
+        payload.status = "aguardando_mistura";
+        payload.liberada_linha = false;
+        payload.linha_iniciada = false;
+        statusNovoParaHistorico = "aguardando_mistura";
+      } else if (st === "pendente" || st === "em_pesagem") {
+        payload.liberada_linha = false;
+        payload.linha_iniciada = false;
+      }
+      // demais status: só salva o campo
+    }
 
     if (formulaItens.length > 0) {
       // Paraleliza update da ordem com delete da fórmula (sem dependência entre si)
@@ -210,6 +235,14 @@ export const EditarOrdemDialog = memo(function EditarOrdemDialog({
       );
     } else {
       await onSalvar(ordem.id, payload);
+    }
+
+    if (statusNovoParaHistorico) {
+      await supabase.from("historico").insert({
+        ordem_id: ordem.id,
+        status_anterior: ordem.status,
+        status_novo: statusNovoParaHistorico,
+      });
     }
 
     setSaving(false);
