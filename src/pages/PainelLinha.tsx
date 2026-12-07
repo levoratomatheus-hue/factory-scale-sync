@@ -3,7 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useFormula } from "@/hooks/useFormula";
 import { useParadasLinha, useRegistrosDiariosOrdem } from "@/hooks/useOrdens";
 import { parseObsItems, formatObsLine } from "@/lib/obsUtils";
-import { formatKg, parseHoras } from "@/lib/utils";
+import { formatKg, parseHoras, LINHAS_COM_SEPARACAO, QTD_MINIMA_SEPARACAO_KG } from "@/lib/utils";
 import { proximoDiaUtil } from "@/lib/diasUteis";
 import { avancarOPNaFrenteDoDia } from "@/lib/recalcularPosicoes";
 import { MarcaBadge } from "@/components/MarcaBadge";
@@ -143,13 +143,25 @@ const OrdemFilaCard = memo(function OrdemFilaCard({
             <div className="text-xs text-red-700 dark:text-red-400 mt-0.5 truncate">✖ {ordem.motivo_reprovacao}</div>
           )}
           {deveMisturarNaLinha && (
-            <div className="flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400 font-medium mt-0.5">
-              <RefreshCw className="h-3 w-3 shrink-0" />
-              Misturar na linha
-              {oleoRec && (
-                <span className="text-muted-foreground font-normal">
-                  {" · "}{calcOleoOP(oleoRec.oleo_litros, oleoRec.base_kg, ordem.quantidade)} L de óleo
-                </span>
+            <div className="space-y-0.5 mt-0.5">
+              <div className="flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400 font-medium">
+                <RefreshCw className="h-3 w-3 shrink-0" />
+                Misturar na linha
+                {oleoRec && (
+                  <span className="text-muted-foreground font-normal">
+                    {" · "}{calcOleoOP(oleoRec.oleo_litros, oleoRec.base_kg, ordem.quantidade)} L de óleo
+                  </span>
+                )}
+              </div>
+              {LINHAS_COM_SEPARACAO.includes(Number(ordem.linha)) && ordem.quantidade > QTD_MINIMA_SEPARACAO_KG && (
+                ordem.separado_linha_em ? (
+                  <div className="flex items-center gap-1 text-[11px] text-green-600 dark:text-green-400 font-medium">
+                    <CheckCircle2 className="h-3 w-3 shrink-0" />
+                    Material separado ✓
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-muted-foreground">Aguardando separação</div>
+                )
               )}
             </div>
           )}
@@ -272,7 +284,7 @@ export default function PainelLinha({ linha }: PainelLinhaProps) {
   const fetchOrdens = useCallback(async () => {
     const { data: allData } = await supabase
       .from("ordens")
-      .select("id, produto, lote, quantidade, quantidade_real, status, posicao, linha, formula_id, tamanho_batelada, obs, obs_laboratorio, marca, requer_mistura, data_programacao, hora_inicio, hora_fim, temperaturas, obs_carga_extra, liberada_linha, linha_iniciada")
+      .select("id, produto, lote, quantidade, quantidade_real, status, posicao, linha, formula_id, tamanho_batelada, obs, obs_laboratorio, marca, requer_mistura, data_programacao, hora_inicio, hora_fim, temperaturas, obs_carga_extra, liberada_linha, linha_iniciada, separado_linha_em, separado_linha_por")
       .eq("linha", linha)
       .or("status.in.(em_linha,aguardando_linha),and(liberada_linha.eq.true,status.in.(pendente,em_pesagem))")
       .order("data_programacao", { ascending: true })

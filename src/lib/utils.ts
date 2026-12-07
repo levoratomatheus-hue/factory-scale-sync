@@ -1,6 +1,12 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 
+/** Linhas que passam pelo processo de "separar para a linha" no painel da mistura. */
+export const LINHAS_COM_SEPARACAO: number[] = [1, 2];
+
+/** Quantidade mínima (kg) para uma OP aparecer na separação. */
+export const QTD_MINIMA_SEPARACAO_KG = 75;
+
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }

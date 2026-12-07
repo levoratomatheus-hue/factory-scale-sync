@@ -1,11 +1,11 @@
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback, useMemo, memo } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { parseObsItems, formatObsLine } from "@/lib/obsUtils";
-import { formatKg, sortOrdens, formatDataHora } from "@/lib/utils";
+import { formatKg, sortOrdens, formatDataHora, LINHAS_COM_SEPARACAO, QTD_MINIMA_SEPARACAO_KG } from "@/lib/utils";
 import { MarcaBadge } from "@/components/MarcaBadge";
 import { useFormula } from "@/hooks/useFormula";
 import { StatusBadge } from "@/components/StatusBadge";
-import { CheckCircle2, Loader2, FlaskConical, Layers, Play, Printer, Droplet, Pencil } from "lucide-react";
+import { CheckCircle2, Loader2, FlaskConical, Layers, Play, Printer, Droplet, Pencil, Truck, Undo2, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -35,6 +35,164 @@ function calcOleoOP(oleo_litros: number, base_kg: number, quantidade: number): s
   return fmtL((oleo_litros * quantidade) / base_kg);
 }
 
+const SepararDialog = memo(function SepararDialog({
+  ordem,
+  oleoRec,
+  onConcluir,
+  onFechar,
+}: {
+  ordem: any | null;
+  oleoRec: { oleo_litros: number; base_kg: number } | null;
+  onConcluir: (ordem: any) => Promise<void>;
+  onFechar: () => void;
+}) {
+  const [checados, setChecados] = useState<Set<number>>(new Set());
+  const [salvando, setSalvando] = useState(false);
+
+  useEffect(() => { setChecados(new Set()); }, [ordem?.id]);
+
+  // Nº de bateladas exato (sem arredondar) para detectar batelada incompleta
+  const nBateladas = useMemo(() => {
+    if (!ordem?.tamanho_batelada || ordem.tamanho_batelada <= 0) return null;
+    return ordem.quantidade / ordem.tamanho_batelada;
+  }, [ordem?.quantidade, ordem?.tamanho_batelada]);
+
+  const bateladaIncompleta = nBateladas !== null && !Number.isInteger(nBateladas);
+
+  // Formata nº de bateladas: inteiro sem decimal, fracionário com 1 casa
+  const fmtBat = (n: number) =>
+    Number.isInteger(n) ? String(n) : n.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+  // Formata quantidade total (qty × nBat): inteiro sem decimal, fracionário com 1 casa
+  const fmtQtyTotal = (n: number) =>
+    Number.isInteger(n) ? String(n) : n.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+  const obsItems = useMemo(() => parseObsItems(ordem?.obs ?? null), [ordem?.obs]);
+
+  // Linhas: itens parseados, raw text como único item (qty null), ou vazio
+  const linhas = useMemo(() => {
+    if (!ordem?.obs) return [] as { qty: number | null; mp: string }[];
+    if (obsItems) return obsItems as { qty: number | null; mp: string }[];
+    return [{ qty: null, mp: ordem.obs as string }];
+  }, [ordem?.obs, obsItems]);
+
+  const semObs = linhas.length === 0;
+  const todosMarcados = semObs || checados.size === linhas.length;
+
+  const toggleCheck = (idx: number) => {
+    setChecados((prev) => {
+      const next = new Set(prev);
+      if (next.has(idx)) next.delete(idx); else next.add(idx);
+      return next;
+    });
+  };
+
+  const handleConcluir = async () => {
+    if (!ordem) return;
+    setSalvando(true);
+    await onConcluir(ordem);
+    setSalvando(false);
+  };
+
+  return (
+    <Dialog open={!!ordem} onOpenChange={(open) => { if (!open) onFechar(); }}>
+      <DialogContent className="max-w-lg max-h-[85vh] flex flex-col">
+        <DialogHeader>
+          <DialogTitle>{ordem?.produto}</DialogTitle>
+          <DialogDescription asChild>
+            <div className="text-left space-y-0.5 text-sm text-muted-foreground">
+              <div>Lote {ordem?.lote} · Linha {ordem?.linha}</div>
+              {nBateladas !== null && (
+                <div className="font-medium text-foreground">
+                  {fmtBat(nBateladas)} batelada{nBateladas !== 1 ? "s" : ""} de {formatKg(ordem.tamanho_batelada)} kg
+                  {" = "}{formatKg(ordem.quantidade)} kg
+                </div>
+              )}
+            </div>
+          </DialogDescription>
+        </DialogHeader>
+
+        {/* Avisos no topo */}
+        {bateladaIncompleta && (
+          <div className="rounded-md border border-orange-200 bg-orange-50 dark:bg-orange-950/30 dark:border-orange-800 px-3 py-2 text-sm text-orange-800 dark:text-orange-300">
+            ⚠ Atenção: OP com batelada incompleta ({fmtBat(nBateladas!)} bateladas).
+          </div>
+        )}
+        <div className="flex-1 overflow-y-auto pr-1">
+          {semObs ? (
+            <p className="text-sm text-muted-foreground text-center py-6">
+              Sem orientação de separação nesta OP.
+            </p>
+          ) : (
+            <div className="flex overflow-hidden rounded-lg border border-border">
+              <div className="w-1 shrink-0 bg-amber-400 dark:bg-amber-500 rounded-l-lg" />
+              <div className="flex-1 px-3 py-2 space-y-1.5">
+                <p className="flex items-center gap-1 text-[11px] font-medium tracking-widest uppercase text-amber-600 dark:text-amber-400">
+                  <FlaskConical className="h-3 w-3 shrink-0" />
+                  Adições para Mistura
+                </p>
+                <ul className="space-y-0.5">
+                  {linhas.map((item, idx) => {
+                    const temQty = item.qty !== null;
+                    const totalQty = temQty && nBateladas !== null ? item.qty! * nBateladas : null;
+                    return (
+                      <li key={idx}>
+                        <label className={`flex items-start gap-2.5 cursor-pointer rounded-md px-1.5 py-1.5 transition-colors ${checados.has(idx) ? 'bg-green-50 dark:bg-green-950/30' : 'hover:bg-muted/50'}`}>
+                          <input
+                            type="checkbox"
+                            checked={checados.has(idx)}
+                            onChange={() => toggleCheck(idx)}
+                            className="mt-0.5 h-4 w-4 rounded accent-green-600 shrink-0"
+                          />
+                          <div className={checados.has(idx) ? 'line-through text-muted-foreground' : ''}>
+                            {/* Total em destaque */}
+                            <div className="text-base font-semibold leading-snug">
+                              {totalQty !== null && (
+                                <span className="text-amber-500 dark:text-amber-400 mr-1">{fmtQtyTotal(totalQty)}×</span>
+                              )}
+                              {!temQty && item.qty === null && (
+                                /* raw text sem número — exibe direto */
+                                <span className="font-medium text-amber-500 dark:text-amber-400 mr-1" />
+                              )}
+                              <span>{item.mp}</span>
+                            </div>
+                          </div>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </div>
+          )}
+
+          {oleoRec && (
+            <div className="mt-3 rounded-lg border-2 border-green-700 bg-green-600 px-3 py-2">
+              <p className="text-xs font-bold text-white flex items-center gap-1.5">
+                <Droplet className="h-3.5 w-3.5 shrink-0" />
+                Óleo: {fmtL(oleoRec.oleo_litros)} L / {oleoRec.base_kg} kg → {calcOleoOP(oleoRec.oleo_litros, oleoRec.base_kg, ordem?.quantidade ?? 0)} L nesta OP
+              </p>
+            </div>
+          )}
+        </div>
+
+        <DialogFooter className="gap-2 pt-2 border-t">
+          <Button variant="outline" onClick={onFechar} disabled={salvando}>Fechar</Button>
+          <Button
+            disabled={!todosMarcados || salvando}
+            onClick={handleConcluir}
+            className="bg-status-done hover:bg-status-done/90 text-primary-foreground"
+          >
+            {salvando && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            <CheckCircle2 className="mr-2 h-4 w-4" />
+            Concluir separação
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+});
+
 export default function PainelMistura({ perfilNome = '' }: { perfilNome?: string }) {
   const [ordens, setOrdens] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -47,9 +205,27 @@ export default function PainelMistura({ perfilNome = '' }: { perfilNome?: string
   const [oleoBaseKgInput, setOleoBaseKgInput] = useState('');
   const [oleoSaving, setOleoSaving] = useState(false);
 
+  const [ordensSeparar, setOrdensSeparar] = useState<any[]>([]);
+  const [ordensSeparadas, setOrdensSeparadas] = useState<any[]>([]);
+  const [separarDialogOrdem, setSepararDialogOrdem] = useState<any | null>(null);
+  const [posicoesFila, setPosicoesFila] = useState<Record<string, number>>({});
+  const [separadasAberta, setSeparadasAberta] = useState(false);
+  const [aba, setAba] = useState<'misturas' | 'separacao'>('misturas');
+
   const sorted = useMemo(() => sortOrdens(ordens), [ordens]);
   const emMistura = useMemo(() => sorted.find((o) => o.status === "em_mistura") ?? null, [sorted]);
   const fila = useMemo(() => sorted.filter((o) => o.status !== "em_mistura"), [sorted]);
+
+  const separarPorLinha = useMemo(() => {
+    // A query já retorna na ordem correta (data_programacao, posicao) — igual ao PainelLinha.
+    const groups: Record<string, any[]> = {};
+    ordensSeparar.forEach((o) => {
+      const key = String(o.linha ?? '0');
+      if (!groups[key]) groups[key] = [];
+      groups[key].push(o);
+    });
+    return Object.entries(groups).sort(([a], [b]) => Number(a) - Number(b));
+  }, [ordensSeparar]);
 
   const { itens: formulaItens, loading: loadingFormula, error: formulaError } = useFormula(
     hasCustom ? null : (emMistura?.formula_id ?? null),
@@ -99,7 +275,7 @@ export default function PainelMistura({ perfilNome = '' }: { perfilNome?: string
   }, [emMistura?.id]);
 
   const fetchOrdens = useCallback(async () => {
-    const [q1, q2] = await Promise.all([
+    const [q1, q2, q3, q4, q5] = await Promise.all([
       supabase
         .from("ordens")
         .select("id, produto, lote, quantidade, status, posicao, linha, formula_id, tamanho_batelada, obs, orientacoes, marca, requer_mistura, balanca, bateladas_feitas")
@@ -111,6 +287,36 @@ export default function PainelMistura({ perfilNome = '' }: { perfilNome?: string
         .in("status", ["pendente", "em_pesagem"])
         .eq("requer_mistura", true)
         .order("posicao", { ascending: true, nullsFirst: false }),
+      (supabase as any)
+        .from("ordens")
+        .select("id, produto, lote, quantidade, status, posicao, linha, formula_id, tamanho_batelada, obs, marca, requer_mistura, separado_linha_em, linha_iniciada")
+        .eq("status", "aguardando_linha")
+        .eq("requer_mistura", false)
+        .is("separado_linha_em", null)
+        .in("linha", LINHAS_COM_SEPARACAO)
+        .gt("quantidade", QTD_MINIMA_SEPARACAO_KG)
+        .or("eh_acerto.is.null,eh_acerto.eq.false")
+        .or("linha_iniciada.is.null,linha_iniciada.eq.false")
+        .order("data_programacao", { ascending: true, nullsFirst: false })
+        .order("posicao", { ascending: true, nullsFirst: false }),
+      (supabase as any)
+        .from("ordens")
+        .select("id, produto, lote, quantidade, status, posicao, linha, formula_id, marca, requer_mistura, separado_linha_em, separado_linha_por")
+        .in("status", ["pendente", "em_pesagem", "aguardando_linha", "em_linha"])
+        .eq("requer_mistura", false)
+        .not("separado_linha_em", "is", null)
+        .in("linha", LINHAS_COM_SEPARACAO)
+        .or("eh_acerto.is.null,eh_acerto.eq.false")
+        .order("separado_linha_em", { ascending: false }),
+      // q5: fila completa das linhas com separação — mesma lógica do PainelLinha
+      (supabase as any)
+        .from("ordens")
+        .select("id, linha")
+        .in("linha", LINHAS_COM_SEPARACAO)
+        .or("status.eq.aguardando_linha,and(liberada_linha.eq.true,status.in.(pendente,em_pesagem))")
+        .or("linha_iniciada.is.null,linha_iniciada.eq.false")
+        .order("data_programacao", { ascending: true, nullsFirst: false })
+        .order("posicao", { ascending: true, nullsFirst: false }),
     ]);
     const pesando = (q2.data ?? []).filter(
       (o: any) => o.status === "em_pesagem" || (o.bateladas_feitas ?? 0) > 0
@@ -118,8 +324,24 @@ export default function PainelMistura({ perfilNome = '' }: { perfilNome?: string
     const todasOrdens = [...(q1.data ?? []), ...pesando];
     setOrdens(todasOrdens);
 
+    const separar = q3.data ?? [];
+    const separadas = q4.data ?? [];
+    setOrdensSeparar(separar);
+    setOrdensSeparadas(separadas);
+
+    // Calcular posição de cada OP na fila completa da linha (1-based, agrupado por linha)
+    const posMap: Record<string, number> = {};
+    const countPorLinha: Record<string, number> = {};
+    (q5.data ?? []).forEach((o: any) => {
+      const k = String(o.linha);
+      countPorLinha[k] = (countPorLinha[k] ?? 0) + 1;
+      posMap[o.id] = countPorLinha[k];
+    });
+    setPosicoesFila(posMap);
+
     // Buscar óleo para todos os formula_ids numa consulta só
-    const formulaIds = [...new Set(todasOrdens.map((o: any) => o.formula_id).filter(Boolean))];
+    const allOrdens = [...todasOrdens, ...separar, ...separadas];
+    const formulaIds = [...new Set(allOrdens.map((o: any) => o.formula_id).filter(Boolean))];
     if (formulaIds.length > 0) {
       const { data: oleoData } = await (supabase as any)
         .from('oleo_mistura')
@@ -221,6 +443,39 @@ export default function PainelMistura({ perfilNome = '' }: { perfilNome?: string
     }
   };
 
+  const separarOrdem = async (ordem: any) => {
+    const agora = new Date().toISOString();
+    const { error } = await (supabase as any).from("ordens").update({
+      separado_linha_em: agora,
+      separado_linha_por: perfilNome,
+    }).eq("id", ordem.id);
+    if (error) {
+      toast({ title: "Erro ao registrar separação", description: error.message, variant: "destructive" });
+      return;
+    }
+    supabase.from("historico").insert({
+      ordem_id: ordem.id,
+      status_anterior: ordem.status,
+      status_novo: "separado_linha",
+    });
+    setSepararDialogOrdem(null);
+    await fetchOrdens();
+    toast({ title: "Separado!", description: `${ordem.produto} marcado como separado para a linha ${ordem.linha}.` });
+  };
+
+  const desfazerSeparacao = async (ordem: any) => {
+    const { error } = await (supabase as any).from("ordens").update({
+      separado_linha_em: null,
+      separado_linha_por: null,
+    }).eq("id", ordem.id);
+    if (error) {
+      toast({ title: "Erro ao desfazer", description: error.message, variant: "destructive" });
+      return;
+    }
+    await fetchOrdens();
+    toast({ title: "Desfeito", description: "OP voltou para a lista de separação." });
+  };
+
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -231,6 +486,31 @@ export default function PainelMistura({ perfilNome = '' }: { perfilNome?: string
 
   return (
     <div className="space-y-4 w-full pb-16">
+      {/* Tabs */}
+      <div className="max-w-2xl mx-auto w-full">
+        <div className="flex border rounded-lg overflow-hidden">
+          <button
+            onClick={() => setAba('misturas')}
+            className={`flex-1 py-2.5 px-4 text-sm font-medium transition-colors ${aba === 'misturas' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'}`}
+          >
+            Misturas
+            {fila.length > 0 && <span className="ml-1.5 text-xs font-normal opacity-80">({fila.length})</span>}
+          </button>
+          <button
+            onClick={() => setAba('separacao')}
+            className={`flex-1 py-2.5 px-4 text-sm font-medium transition-colors border-l ${aba === 'separacao' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'}`}
+          >
+            Separação p/ linha
+            {ordensSeparar.length > 0 && (
+              <span className={`ml-1.5 text-xs font-semibold ${aba !== 'separacao' ? 'text-red-600 dark:text-red-400' : 'opacity-80'}`}>
+                ({ordensSeparar.length})
+              </span>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {aba === 'misturas' && <>
       {/* Ordem em mistura */}
       {emMistura ? (
         <>
@@ -556,6 +836,125 @@ export default function PainelMistura({ perfilNome = '' }: { perfilNome?: string
           Nenhuma ordem aguardando mistura
         </div>
       )}
+      </>}
+
+      {/* Separar para a linha */}
+      {aba === 'separacao' && (
+        <div className="max-w-2xl mx-auto w-full">
+          {separarPorLinha.length === 0 && ordensSeparadas.length === 0 && (
+            <div className="bg-card rounded-xl border p-6 text-center text-muted-foreground">
+              Nenhuma OP aguardando separação
+            </div>
+          )}
+
+          {separarPorLinha.map(([linhaKey, ops]) => (
+            <div key={linhaKey} className="mb-4">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2 px-1">
+                Linha {linhaKey} · {ops.length} OP{ops.length !== 1 ? 's' : ''}
+              </p>
+              <div className="space-y-2">
+                {ops.map((ordem, i) => {
+                  const urgente = i === 0;
+                  return (
+                    <div
+                      key={ordem.id}
+                      className={`bg-card rounded-lg border p-3 space-y-2 ${urgente ? 'border-red-400 dark:border-red-700' : ''}`}
+                    >
+                      {urgente && (
+                        <p className="text-xs font-bold text-red-600 dark:text-red-400 uppercase tracking-wide">
+                          PRÓXIMO – LINHA {linhaKey} – URGENTE
+                        </p>
+                      )}
+                      <div className="flex items-center gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-medium">{ordem.produto}</span>
+                            <MarcaBadge marca={ordem.marca} size="sm" />
+                            <StatusBadge status={ordem.status} />
+                          </div>
+                          <div className="text-xs text-muted-foreground mt-0.5">
+                            Lote {ordem.lote} · {formatKg(ordem.quantidade)} kg
+                          </div>
+                          {posicoesFila[ordem.id] && (
+                            <div className="text-xs font-medium text-primary mt-0.5">
+                              {posicoesFila[ordem.id]}ª na fila da Linha {ordem.linha}
+                            </div>
+                          )}
+                          {ordem.formula_id && oleo[ordem.formula_id] && (() => {
+                            const rec = oleo[ordem.formula_id];
+                            return (
+                              <div className="flex items-center gap-1 text-xs text-muted-foreground mt-0.5">
+                                <Droplet className="h-3 w-3 shrink-0" />
+                                Óleo: {calcOleoOP(rec.oleo_litros, rec.base_kg, ordem.quantidade)} L
+                              </div>
+                            );
+                          })()}
+                        </div>
+                        <Button
+                          variant={urgente ? "default" : "outline"}
+                          size="sm"
+                          className={`shrink-0 min-h-[44px] sm:min-h-0 sm:h-8 px-3 ${urgente ? 'bg-red-600 hover:bg-red-700 text-white border-red-600' : ''}`}
+                          onClick={() => setSepararDialogOrdem(ordem)}
+                        >
+                          <Truck className="mr-1.5 h-3.5 w-3.5" />
+                          Separar
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+
+          {ordensSeparadas.length > 0 && (
+            <div className="mt-1">
+              <button
+                onClick={() => setSeparadasAberta((v) => !v)}
+                className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors px-1 py-1"
+              >
+                <ChevronDown className={`h-3.5 w-3.5 transition-transform ${separadasAberta ? 'rotate-180' : ''}`} />
+                Já separadas ({ordensSeparadas.length})
+              </button>
+              {separadasAberta && (
+                <div className="mt-2 space-y-2">
+                  {ordensSeparadas.map((ordem) => (
+                    <div key={ordem.id} className="bg-card rounded-lg border border-green-200 dark:border-green-800/40 p-3 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-medium">{ordem.produto}</span>
+                          <span className="text-xs text-green-600 dark:text-green-400 font-semibold">✓ Separado</span>
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          Lote {ordem.lote} · {formatKg(ordem.quantidade)} kg · Linha {ordem.linha}
+                        </div>
+                        {ordem.separado_linha_por && (
+                          <div className="text-xs text-muted-foreground">por {ordem.separado_linha_por}</div>
+                        )}
+                      </div>
+                      <button
+                        onClick={() => desfazerSeparacao(ordem)}
+                        className="flex items-center gap-1 text-xs text-muted-foreground hover:text-destructive transition-colors shrink-0"
+                      >
+                        <Undo2 className="h-3.5 w-3.5" />
+                        Desfazer
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── Dialog: Separar para a linha ──────────────────────────────────── */}
+      <SepararDialog
+        ordem={separarDialogOrdem}
+        oleoRec={separarDialogOrdem?.formula_id ? (oleo[separarDialogOrdem.formula_id] ?? null) : null}
+        onConcluir={separarOrdem}
+        onFechar={() => setSepararDialogOrdem(null)}
+      />
 
       {/* ── Dialog: Definir / Editar Óleo ─────────────────────────────────── */}
       <Dialog open={!!oleoDialog} onOpenChange={(open) => !open && setOleoDialog(null)}>
