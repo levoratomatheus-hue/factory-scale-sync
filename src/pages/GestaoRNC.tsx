@@ -28,6 +28,41 @@ const RESULTADOS = ['Pendente', 'Aprovado', 'Reprovado'];
 const STATUS_ACAO = ['Não iniciada', 'Em andamento', 'Concluída'];
 const TIPOS_ACAO = ['Contenção', 'Corretiva', 'Preventiva'];
 
+const PARECERES = [
+  {
+    value: 'procedente',
+    label: 'Procedente',
+    desc: 'Problema no nosso material',
+    placeholder: 'Explique o que falhou, como foi confirmado e o que será feito para não acontecer de novo.',
+    badgeCls: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400',
+    activeCls: 'bg-red-600 hover:bg-red-700 border-red-600 text-white',
+  },
+  {
+    value: 'parcialmente_procedente',
+    label: 'Parcialmente procedente',
+    desc: 'Responsabilidade compartilhada',
+    placeholder: 'Descreva o que foi responsabilidade de cada parte e as ações acordadas.',
+    badgeCls: 'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-400',
+    activeCls: 'bg-orange-500 hover:bg-orange-600 border-orange-500 text-white',
+  },
+  {
+    value: 'procedente_processo_cliente',
+    label: 'Procedente – causa no processo do cliente',
+    desc: 'O defeito existe, mas não é do masterbatch',
+    placeholder: 'Explique o defeito constatado e por que a causa está no processo do cliente.',
+    badgeCls: 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-400',
+    activeCls: 'bg-blue-600 hover:bg-blue-700 border-blue-600 text-white',
+  },
+  {
+    value: 'improcedente',
+    label: 'Improcedente',
+    desc: 'Defeito não confirmado',
+    placeholder: 'Explique por que a reclamação não procede: o que foi testado, o que os resultados mostram e qual a provável causa do lado do cliente.',
+    badgeCls: 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-400',
+    activeCls: 'bg-green-600 hover:bg-green-700 border-green-600 text-white',
+  },
+] as const;
+
 const PROCESSOS = [
   'Extrusão de filme soprado',
   'Extrusão de filme plano (cast)',
@@ -256,7 +291,7 @@ async function gerarPdfRnc(f: Rnc) {
   const acoes = f.acoes.filter((a) => tem(a.acao));
   if (tem(f.parecer) || tem(f.parecer_justificativa) || acoes.length) {
     titulo('Conclusão e ações');
-    campo('Parecer', f.parecer);
+    campo('Parecer', PARECERES.find((p) => p.value === f.parecer)?.label ?? f.parecer);
     campo('Conclusão final', f.parecer_justificativa);
     if (acoes.length) {
       tabela(
@@ -541,17 +576,26 @@ export default function GestaoRNC({ perfilNome }: { perfilNome: string }) {
           <p className="text-sm text-muted-foreground text-center py-10">Nenhuma RNC registrada.</p>
         ) : (
           <>
-            {/* KPI rápido */}
-            {lista.some((r) => r.visita_tecnica) && (
-              <div className="flex gap-3 flex-wrap">
-                <div className="rounded-lg border bg-card px-4 py-2.5 flex items-center gap-2 text-sm">
+            {/* KPIs rápidos */}
+            <div className="flex gap-2 flex-wrap">
+              {PARECERES.map((p) => {
+                const count = lista.filter((r) => r.parecer === p.value).length;
+                if (!count) return null;
+                return (
+                  <div key={p.value} className={`rounded-lg border px-3 py-2 flex items-center gap-2 text-sm ${p.badgeCls}`}>
+                    <span className="font-bold">{count}</span>
+                    <span className="text-xs">{p.label}</span>
+                  </div>
+                );
+              })}
+              {lista.some((r) => r.visita_tecnica) && (
+                <div className="rounded-lg border bg-card px-3 py-2 flex items-center gap-2 text-sm">
                   <span className="inline-block h-2 w-2 rounded-full bg-blue-500 shrink-0" />
-                  <span className="text-muted-foreground">Visitas técnicas:</span>
                   <span className="font-bold">{lista.filter((r) => r.visita_tecnica).length}</span>
-                  <span className="text-muted-foreground text-xs">de {lista.length}</span>
+                  <span className="text-xs text-muted-foreground">Visitas técnicas</span>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
             <div className="rounded-xl border overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-muted text-muted-foreground">
@@ -584,7 +628,15 @@ export default function GestaoRNC({ perfilNome }: { perfilNome: string }) {
                       <td className="px-3 py-2">{r.cliente}</td>
                       <td className="px-3 py-2">{r.produto ?? '—'}</td>
                       <td className="px-3 py-2 font-mono">{r.lote ?? '—'}</td>
-                      <td className="px-3 py-2">{r.parecer ?? <span className="text-muted-foreground">Em análise</span>}</td>
+                      <td className="px-3 py-2">
+                        {r.parecer ? (
+                          <span className={`text-[11px] font-semibold px-1.5 py-0.5 rounded whitespace-nowrap ${PARECERES.find((p) => p.value === r.parecer)?.badgeCls ?? 'bg-muted text-muted-foreground'}`}>
+                            {PARECERES.find((p) => p.value === r.parecer)?.label ?? r.parecer}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">Em análise</span>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -821,12 +873,25 @@ export default function GestaoRNC({ perfilNome }: { perfilNome: string }) {
       </Secao>
 
       <Secao titulo="6. Conclusão e ações">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-sm font-medium">Parecer:</span>
-          {['Procedente', 'Improcedente'].map((p) => (
-            <Button key={p} type="button" size="sm" variant={form.parecer === p ? 'default' : 'outline'}
-              onClick={() => set('parecer', form.parecer === p ? '' : p)}>{p}</Button>
-          ))}
+        <div className="space-y-1.5">
+          <Label>Parecer</Label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {PARECERES.map((p) => (
+              <button
+                key={p.value}
+                type="button"
+                onClick={() => set('parecer', form.parecer === p.value ? '' : p.value)}
+                className={`rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                  form.parecer === p.value
+                    ? p.activeCls + ' border-transparent'
+                    : 'hover:bg-muted/50 border-input'
+                }`}
+              >
+                <p className="text-sm font-semibold">{p.label}</p>
+                <p className={`text-xs mt-0.5 ${form.parecer === p.value ? 'opacity-80' : 'text-muted-foreground'}`}>{p.desc}</p>
+              </button>
+            ))}
+          </div>
         </div>
         <div className="space-y-1.5">
           <Label>Conclusão final</Label>
@@ -834,13 +899,7 @@ export default function GestaoRNC({ perfilNome }: { perfilNome: string }) {
             rows={6}
             value={form.parecer_justificativa}
             onChange={(e) => set('parecer_justificativa', e.target.value)}
-            placeholder={
-              form.parecer === 'Improcedente'
-                ? 'Explique por que a reclamação não procede: o que foi testado, o que os resultados mostram e qual a provável causa do lado do cliente.'
-                : form.parecer === 'Procedente'
-                ? 'Explique o que falhou, como foi confirmado e o que será feito para não acontecer de novo.'
-                : 'Conclusão detalhada da análise.'
-            }
+            placeholder={PARECERES.find((p) => p.value === form.parecer)?.placeholder ?? 'Conclusão detalhada da análise.'}
           />
         </div>
 
