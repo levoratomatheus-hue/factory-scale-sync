@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { Search, X, ChevronDown, Package, ShoppingCart, Loader2, Zap } from 'lucide-react';
+import { Search, X, ChevronDown, Package, ShoppingCart, Loader2, Zap, Printer } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { supabase } from '@/integrations/supabase/client';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -30,6 +30,7 @@ export interface Ordem {
   criado_em: string;
   motivo_reprovacao: string | null;
   data_reprovacao: string | null;
+  data_conclusao: string | null;
   tipo_op: string | null;
   temperaturas: Record<string, number | null> | null;
 }
@@ -317,6 +318,57 @@ export function OrdemCard({ ordem }: { ordem: Ordem }) {
         </div>
       </button>
 
+      {/* ── Botão reimprimir etiqueta (só para concluído) ── */}
+      {concluido && (
+        <div className="px-3 py-1.5 border-t border-black/5 dark:border-white/10 flex justify-end">
+          <button
+            className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
+            onClick={async (e) => {
+              e.stopPropagation();
+              // Usar registros já carregados ou buscar agora
+              let regs: RegistroDiario[] = detalhes?.registros ?? [];
+              if (!detalhes) {
+                const { data } = await (supabase as any)
+                  .from('registros_diarios')
+                  .select('id, data, registro_producao')
+                  .eq('ordem_id', ordem.id)
+                  .order('data', { ascending: true });
+                regs = data ?? [];
+              }
+              // Quantidade: quantidade_real → soma dos registros → quantidade
+              let peso: number = ordem.quantidade_real ?? 0;
+              if (!peso || peso <= 0) {
+                let total = 0;
+                regs.forEach((r) => {
+                  (Array.isArray(r.registro_producao) ? r.registro_producao : [])
+                    .forEach((item: { qty: number; peso: number }) => { total += (item.qty || 0) * (item.peso || 0); });
+                });
+                peso = total > 0 ? total : (ordem.quantidade ?? 0);
+              }
+              // Data de fabricação: último registro → data_conclusao → hoje
+              const ultimoReg = regs.length > 0 ? regs[regs.length - 1] : null;
+              const dataProd = ultimoReg?.data
+                ? new Date(ultimoReg.data + 'T12:00:00').toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
+                : ordem.data_conclusao
+                ? new Date(ordem.data_conclusao).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
+                : new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+              const { imprimirEtiquetaLiberacao } = await import('@/lib/printEtiqueta');
+              imprimirEtiquetaLiberacao({
+                produto: ordem.produto,
+                marca: ordem.marca,
+                lote: ordem.lote,
+                formulaId: ordem.formula_id,
+                quantidade: peso,
+                dataProd,
+              });
+            }}
+          >
+            <Printer className="h-3.5 w-3.5" />
+            Imprimir etiqueta
+          </button>
+        </div>
+      )}
+
       {/* ── Body expansível ── */}
       <div className={cn('grid transition-[grid-template-rows] duration-200', open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}>
         <div className="overflow-hidden">
@@ -424,7 +476,7 @@ export const FIELDS =
   'id, produto, lote, quantidade, quantidade_real, status, linha, balanca, ' +
   'formula_id, tamanho_batelada, obs, obs_linha, obs_laboratorio, marca, ' +
   'data_programacao, data_emissao, programacao_confirmada, criado_em, ' +
-  'motivo_reprovacao, data_reprovacao, tipo_op, temperaturas';
+  'motivo_reprovacao, data_reprovacao, data_conclusao, tipo_op, temperaturas';
 
 // ── Página principal ─────────────────────────────────────────────────────────
 
