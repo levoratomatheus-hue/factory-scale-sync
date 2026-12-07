@@ -18,10 +18,11 @@ type Rnc = {
   problema: string; requisito: string; qtd_afetada: string; qtd_total: string; unidade: string; criticidade: string;
   simulavel: string; simulacao_resultado: string;
   testes: Teste[]; causa_raiz: string; parecer: string; parecer_justificativa: string;
+  visita_tecnica: boolean; visita_data: string; visita_responsavel: string; visita_resumo: string;
   acoes: Acao[]; elaborado_por: string; aprovado_por: string;
   anexos: { path: string; nome: string }[];
 };
-type RncLista = { id: string; numero: string; data: string; cliente: string; produto: string | null; lote: string | null; parecer: string | null; origem: string | null };
+type RncLista = { id: string; numero: string; data: string; cliente: string; produto: string | null; lote: string | null; parecer: string | null; origem: string | null; visita_tecnica: boolean | null };
 
 const RESULTADOS = ['Pendente', 'Aprovado', 'Reprovado'];
 const STATUS_ACAO = ['Não iniciada', 'Em andamento', 'Concluída'];
@@ -52,6 +53,7 @@ function novaRnc(perfilNome: string): Rnc {
     simulavel: '', simulacao_resultado: '',
     testes: [testeVazio(), testeVazio(), testeVazio()],
     causa_raiz: '', parecer: '', parecer_justificativa: '',
+    visita_tecnica: false, visita_data: '', visita_responsavel: '', visita_resumo: '',
     acoes: TIPOS_ACAO.map((t) => ({ tipo: t, acao: '', responsavel: '', prazo: '', status: 'Não iniciada' })),
     elaborado_por: perfilNome, aprovado_por: '', anexos: [],
   };
@@ -69,6 +71,8 @@ function doBanco(r: any): Rnc {
     simulavel: r.simulavel ?? '', simulacao_resultado: r.simulacao_resultado ?? '',
     testes: Array.isArray(r.testes) && r.testes.length ? r.testes : [testeVazio()],
     causa_raiz: r.causa_raiz ?? '', parecer: r.parecer ?? '', parecer_justificativa: r.parecer_justificativa ?? '',
+    visita_tecnica: r.visita_tecnica === true,
+    visita_data: r.visita_data ?? '', visita_responsavel: r.visita_responsavel ?? '', visita_resumo: r.visita_resumo ?? '',
     acoes: Array.isArray(r.acoes) ? r.acoes : [],
     elaborado_por: r.elaborado_por ?? '', aprovado_por: r.aprovado_por ?? '',
     anexos: Array.isArray(r.anexos) ? r.anexos : [],
@@ -218,6 +222,14 @@ async function gerarPdfRnc(f: Rnc) {
     campo('Causa confirmada', f.causa_raiz);
   }
 
+  // Visita técnica
+  if (f.visita_tecnica) {
+    titulo('Visita técnica');
+    campo('Data da visita', fmtData(f.visita_data));
+    campo('Responsável', f.visita_responsavel);
+    campo('Resumo da visita', f.visita_resumo);
+  }
+
   // Conclusão e ações
   const acoes = f.acoes.filter((a) => tem(a.acao));
   if (tem(f.parecer) || tem(f.parecer_justificativa) || acoes.length) {
@@ -309,7 +321,7 @@ export default function GestaoRNC({ perfilNome }: { perfilNome: string }) {
 
   const carregarLista = async () => {
     const { data } = await (supabase as any).from('rnc')
-      .select('id, numero, data, cliente, produto, lote, parecer, origem')
+      .select('id, numero, data, cliente, produto, lote, parecer, origem, visita_tecnica')
       .order('criado_em', { ascending: false }).limit(200);
     setLista((data ?? []) as RncLista[]);
     setLoading(false);
@@ -358,7 +370,12 @@ export default function GestaoRNC({ perfilNome }: { perfilNome: string }) {
       qtd_afetada: num(form.qtd_afetada), qtd_total: num(form.qtd_total), unidade: form.unidade || 'un',
       criticidade: form.criticidade || null, simulavel: form.simulavel || null, simulacao_resultado: form.simulacao_resultado || null,
       testes: form.testes, causa_raiz: form.causa_raiz || null, parecer: form.parecer || null,
-      parecer_justificativa: form.parecer_justificativa || null, acoes: form.acoes,
+      parecer_justificativa: form.parecer_justificativa || null,
+      visita_tecnica: form.visita_tecnica,
+      visita_data: form.visita_tecnica && form.visita_data ? form.visita_data : null,
+      visita_responsavel: form.visita_tecnica && form.visita_responsavel.trim() ? form.visita_responsavel.trim() : null,
+      visita_resumo: form.visita_tecnica && form.visita_resumo.trim() ? form.visita_resumo.trim() : null,
+      acoes: form.acoes,
       elaborado_por: form.elaborado_por || null, aprovado_por: form.aprovado_por || null,
     };
     let salvo: any = null; let erro: any = null;
@@ -454,39 +471,57 @@ export default function GestaoRNC({ perfilNome }: { perfilNome: string }) {
         ) : lista.length === 0 ? (
           <p className="text-sm text-muted-foreground text-center py-10">Nenhuma RNC registrada.</p>
         ) : (
-          <div className="rounded-xl border overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-muted text-muted-foreground">
-                <tr>
-                  <th className="text-left px-3 py-2">Nº</th>
-                  <th className="text-left px-3 py-2">Data</th>
-                  <th className="text-left px-3 py-2">Cliente</th>
-                  <th className="text-left px-3 py-2">Produto</th>
-                  <th className="text-left px-3 py-2">Lote</th>
-                  <th className="text-left px-3 py-2">Parecer</th>
-                </tr>
-              </thead>
-              <tbody>
-                {lista.map((r) => (
-                  <tr key={r.id} className="border-t cursor-pointer hover:bg-muted/40" onClick={() => abrir(r.id)}>
-                    <td className="px-3 py-2 font-mono font-semibold whitespace-nowrap">
-                      {r.numero}
-                      {r.origem && (
-                        <span className={`ml-2 font-sans text-[10px] font-bold px-1.5 py-0.5 rounded ${r.origem === 'Revenda' ? 'bg-purple-100 text-purple-700' : 'bg-slate-100 text-slate-600'}`}>
-                          {r.origem === 'Revenda' ? 'REVENDA' : 'FABRICADO'}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2">{fmtData(r.data)}</td>
-                    <td className="px-3 py-2">{r.cliente}</td>
-                    <td className="px-3 py-2">{r.produto ?? '—'}</td>
-                    <td className="px-3 py-2 font-mono">{r.lote ?? '—'}</td>
-                    <td className="px-3 py-2">{r.parecer ?? <span className="text-muted-foreground">Em análise</span>}</td>
+          <>
+            {/* KPI rápido */}
+            {lista.some((r) => r.visita_tecnica) && (
+              <div className="flex gap-3 flex-wrap">
+                <div className="rounded-lg border bg-card px-4 py-2.5 flex items-center gap-2 text-sm">
+                  <span className="inline-block h-2 w-2 rounded-full bg-blue-500 shrink-0" />
+                  <span className="text-muted-foreground">Visitas técnicas:</span>
+                  <span className="font-bold">{lista.filter((r) => r.visita_tecnica).length}</span>
+                  <span className="text-muted-foreground text-xs">de {lista.length}</span>
+                </div>
+              </div>
+            )}
+            <div className="rounded-xl border overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-muted text-muted-foreground">
+                  <tr>
+                    <th className="text-left px-3 py-2">Nº</th>
+                    <th className="text-left px-3 py-2">Data</th>
+                    <th className="text-left px-3 py-2">Cliente</th>
+                    <th className="text-left px-3 py-2">Produto</th>
+                    <th className="text-left px-3 py-2">Lote</th>
+                    <th className="text-left px-3 py-2">Parecer</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {lista.map((r) => (
+                    <tr key={r.id} className="border-t cursor-pointer hover:bg-muted/40" onClick={() => abrir(r.id)}>
+                      <td className="px-3 py-2 font-mono font-semibold whitespace-nowrap">
+                        {r.numero}
+                        {r.origem && (
+                          <span className={`ml-2 font-sans text-[10px] font-bold px-1.5 py-0.5 rounded ${r.origem === 'Revenda' ? 'bg-purple-100 text-purple-700' : 'bg-slate-100 text-slate-600'}`}>
+                            {r.origem === 'Revenda' ? 'REVENDA' : 'FABRICADO'}
+                          </span>
+                        )}
+                        {r.visita_tecnica && (
+                          <span className="ml-2 font-sans text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-100 text-blue-700">
+                            Visita técnica
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2">{fmtData(r.data)}</td>
+                      <td className="px-3 py-2">{r.cliente}</td>
+                      <td className="px-3 py-2">{r.produto ?? '—'}</td>
+                      <td className="px-3 py-2 font-mono">{r.lote ?? '—'}</td>
+                      <td className="px-3 py-2">{r.parecer ?? <span className="text-muted-foreground">Em análise</span>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     );
@@ -644,7 +679,50 @@ export default function GestaoRNC({ perfilNome }: { perfilNome: string }) {
         <Textarea rows={3} value={form.causa_raiz} onChange={(e) => set('causa_raiz', e.target.value)} placeholder="Causa confirmada e qual ensaio a comprova" />
       </Secao>
 
-      <Secao titulo="5. Conclusão e ações">
+      <Secao titulo="5. Visita técnica">
+        <div className="flex items-center justify-between rounded-md border px-3 py-2.5">
+          <div>
+            <p className="text-sm font-medium">Houve visita técnica ao cliente?</p>
+            <p className="text-xs text-muted-foreground">
+              {form.visita_tecnica ? 'Sim — preencha os dados abaixo' : 'Não'}
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={form.visita_tecnica}
+            onClick={() => set('visita_tecnica', !form.visita_tecnica)}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus:outline-none ${form.visita_tecnica ? 'bg-primary' : 'bg-input'}`}
+          >
+            <span className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-background shadow-lg transition-transform ${form.visita_tecnica ? 'translate-x-5' : 'translate-x-0'}`} />
+          </button>
+        </div>
+        {form.visita_tecnica && (
+          <div className="space-y-3 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Data da visita</Label>
+                <Input type="date" value={form.visita_data} onChange={(e) => set('visita_data', e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Responsável pela visita</Label>
+                <Input value={form.visita_responsavel} onChange={(e) => set('visita_responsavel', e.target.value)} placeholder="Nome do responsável" />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Resumo da visita</Label>
+              <Textarea
+                rows={5}
+                value={form.visita_resumo}
+                onChange={(e) => set('visita_resumo', e.target.value)}
+                placeholder="O que foi verificado no cliente, condições do processo e o que foi constatado."
+              />
+            </div>
+          </div>
+        )}
+      </Secao>
+
+      <Secao titulo="6. Conclusão e ações">
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-sm font-medium">Parecer:</span>
           {['Procedente', 'Improcedente'].map((p) => (
