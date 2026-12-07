@@ -4,6 +4,30 @@ import { supabase } from '@/integrations/supabase/client';
 import { LayoutDashboard, Scale, PlusCircle, History, FileUp, LogOut, Loader2, FlaskConical, Factory, ShieldCheck, CalendarDays, BarChart2, ChevronDown, Package, Briefcase, ClipboardList, Wrench, Settings, Home, Hammer, Sun, Moon, PauseCircle, Sheet, TestTube2, ShoppingCart, Recycle, Palette, Inbox, ArrowLeftRight, Search, Boxes, Hash, Truck } from 'lucide-react';
 import Login from './Login';
 
+// Recarrega uma vez se um chunk JS não existir mais no servidor após deploy.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function lazyWithRetry<T extends React.ComponentType<any>>(
+  factory: () => Promise<{ default: T }>
+): React.LazyExoticComponent<T> {
+  return lazy(() =>
+    factory().catch((err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      const isChunkError =
+        msg.includes('Failed to fetch') ||
+        msg.includes('Failed to load') ||
+        msg.includes('Importing a module script failed') ||
+        msg.includes('error loading dynamically imported module') ||
+        (err instanceof Error && err.name === 'ChunkLoadError');
+      if (isChunkError && !sessionStorage.getItem('zc_chunk_reload')) {
+        sessionStorage.setItem('zc_chunk_reload', '1');
+        window.location.reload();
+        return new Promise(() => {}) as unknown as Promise<{ default: T }>;
+      }
+      throw err;
+    })
+  );
+}
+
 const importPainelGestor             = () => import('./PainelGestor');
 const importPainelProgramacao        = () => import('./PainelProgramacao');
 const importPainelProgramacaoBalanca = () => import('./PainelProgramacaoBalanca');
@@ -12,49 +36,49 @@ const importPainelAnalises           = () => import('./PainelAnalises');
 const importPainelLiberacao          = () => import('./PainelLiberacao');
 const importHistoricoBalancas        = () => import('./HistoricoBalancas');
 
-const PainelGestor             = lazy(importPainelGestor);
-const PainelBalanca            = lazy(() => import('./PainelBalanca'));
-const CadastroOperadores       = lazy(() => import('./CadastroOperadores'));
-const HistoricoBalancas        = lazy(importHistoricoBalancas);
-const PainelMistura            = lazy(() => import('./PainelMistura'));
-const PainelLinha              = lazy(importPainelLinha);
-const CriarOrdem               = lazy(() => import('./CriarOrdem'));
-const PainelHistorico          = lazy(() => import('./PainelHistorico'));
-const PainelAnalises           = lazy(importPainelAnalises);
-const PainelLiberacao          = lazy(importPainelLiberacao);
-const ImportarProgramacao      = lazy(() => import('./ImportarProgramacao'));
-const ImportarExcelLab         = lazy(() => import('./ImportarExcelLab'));
-const PainelProgramacao        = lazy(importPainelProgramacao);
-const PainelProgramacaoBalanca = lazy(importPainelProgramacaoBalanca);
-const PainelConsultaFormula   = lazy(() => import('./PainelConsultaFormula'));
-const PainelComercial         = lazy(() => import('./PainelComercial'));
-const CadastroEquipamentos    = lazy(() => import('./CadastroEquipamentos'));
-const EstoqueManutencao       = lazy(() => import('./EstoqueManutencao'));
-const AbrirOS                 = lazy(() => import('./AbrirOS'));
-const PainelManutencao        = lazy(() => import('./PainelManutencao'));
-const PainelAnaliseManutencao   = lazy(() => import('./PainelAnaliseManutencao'));
-const FerramentasManutencao     = lazy(() => import('./FerramentasManutencao'));
-const PreventivasManutencao     = lazy(() => import('./PreventivasManutencao'));
-const HistoricoParadas          = lazy(() => import('./HistoricoParadas'));
-const ConsumoMP                 = lazy(() => import('./ConsumoMPTabs'));
-const ComprasConsumo            = lazy(() => import('./ComprasConsumo'));
-const ComprasMediaMensal        = lazy(() => import('./ComprasMediaMensal'));
-const Reaproveitamento              = lazy(() => import('./Reaproveitamento'));
-const PainelAnaliseReaproveitamento = lazy(() => import('./PainelAnaliseReaproveitamento'));
-const ControleMPTestada             = lazy(() => import('./ControleMPTestada'));
-const ControleCor                   = lazy(() => import('./ControleCor'));
-const PreProgramacao                = lazy(() => import('./PreProgramacao'));
-const EstoqueMP                     = lazy(() => import('./EstoqueMP'));
-const EstoqueMPPG                   = lazy(() => import('./EstoqueMPPG'));
-const HistoricoMovimentacoesMP      = lazy(() => import('./HistoricoMovimentacoesMP'));
-const ConferenciaEstoque            = lazy(() => import('./ConferenciaEstoque'));
-const CodigosInternosMP             = lazy(() => import('./CodigosInternosMP'));
-const ConsultaProducaoProduto       = lazy(() => import('./ConsultaProducaoProduto'));
-const ReunioesOperador              = lazy(() => import('./ReunioesOperador'));
-const GestaoReunioes                = lazy(() => import('./GestaoReunioes'));
-const GestaoRNC                     = lazy(() => import('./GestaoRNC'));
-const PainelExpedicao               = lazy(() => import('./PainelExpedicao'));
-const PainelPigma                   = lazy(() => import('./PainelPigma'));
+const PainelGestor             = lazyWithRetry(importPainelGestor);
+const PainelBalanca            = lazyWithRetry(() => import('./PainelBalanca'));
+const CadastroOperadores       = lazyWithRetry(() => import('./CadastroOperadores'));
+const HistoricoBalancas        = lazyWithRetry(importHistoricoBalancas);
+const PainelMistura            = lazyWithRetry(() => import('./PainelMistura'));
+const PainelLinha              = lazyWithRetry(importPainelLinha);
+const CriarOrdem               = lazyWithRetry(() => import('./CriarOrdem'));
+const PainelHistorico          = lazyWithRetry(() => import('./PainelHistorico'));
+const PainelAnalises           = lazyWithRetry(importPainelAnalises);
+const PainelLiberacao          = lazyWithRetry(importPainelLiberacao);
+const ImportarProgramacao      = lazyWithRetry(() => import('./ImportarProgramacao'));
+const ImportarExcelLab         = lazyWithRetry(() => import('./ImportarExcelLab'));
+const PainelProgramacao        = lazyWithRetry(importPainelProgramacao);
+const PainelProgramacaoBalanca = lazyWithRetry(importPainelProgramacaoBalanca);
+const PainelConsultaFormula   = lazyWithRetry(() => import('./PainelConsultaFormula'));
+const PainelComercial         = lazyWithRetry(() => import('./PainelComercial'));
+const CadastroEquipamentos    = lazyWithRetry(() => import('./CadastroEquipamentos'));
+const EstoqueManutencao       = lazyWithRetry(() => import('./EstoqueManutencao'));
+const AbrirOS                 = lazyWithRetry(() => import('./AbrirOS'));
+const PainelManutencao        = lazyWithRetry(() => import('./PainelManutencao'));
+const PainelAnaliseManutencao   = lazyWithRetry(() => import('./PainelAnaliseManutencao'));
+const FerramentasManutencao     = lazyWithRetry(() => import('./FerramentasManutencao'));
+const PreventivasManutencao     = lazyWithRetry(() => import('./PreventivasManutencao'));
+const HistoricoParadas          = lazyWithRetry(() => import('./HistoricoParadas'));
+const ConsumoMP                 = lazyWithRetry(() => import('./ConsumoMPTabs'));
+const ComprasConsumo            = lazyWithRetry(() => import('./ComprasConsumo'));
+const ComprasMediaMensal        = lazyWithRetry(() => import('./ComprasMediaMensal'));
+const Reaproveitamento              = lazyWithRetry(() => import('./Reaproveitamento'));
+const PainelAnaliseReaproveitamento = lazyWithRetry(() => import('./PainelAnaliseReaproveitamento'));
+const ControleMPTestada             = lazyWithRetry(() => import('./ControleMPTestada'));
+const ControleCor                   = lazyWithRetry(() => import('./ControleCor'));
+const PreProgramacao                = lazyWithRetry(() => import('./PreProgramacao'));
+const EstoqueMP                     = lazyWithRetry(() => import('./EstoqueMP'));
+const EstoqueMPPG                   = lazyWithRetry(() => import('./EstoqueMPPG'));
+const HistoricoMovimentacoesMP      = lazyWithRetry(() => import('./HistoricoMovimentacoesMP'));
+const ConferenciaEstoque            = lazyWithRetry(() => import('./ConferenciaEstoque'));
+const CodigosInternosMP             = lazyWithRetry(() => import('./CodigosInternosMP'));
+const ConsultaProducaoProduto       = lazyWithRetry(() => import('./ConsultaProducaoProduto'));
+const ReunioesOperador              = lazyWithRetry(() => import('./ReunioesOperador'));
+const GestaoReunioes                = lazyWithRetry(() => import('./GestaoReunioes'));
+const GestaoRNC                     = lazyWithRetry(() => import('./GestaoRNC'));
+const PainelExpedicao               = lazyWithRetry(() => import('./PainelExpedicao'));
+const PainelPigma                   = lazyWithRetry(() => import('./PainelPigma'));
 import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/hooks/useTheme';
 import { AlertaRelatorioMP } from '@/components/AlertaRelatorioMP';

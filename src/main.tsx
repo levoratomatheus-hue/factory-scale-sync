@@ -13,6 +13,15 @@ if (savedTheme === 'dark') {
   document.documentElement.style.colorScheme = 'light';
 }
 
+// Recarrega uma única vez quando um chunk JS não é encontrado após deploy
+// (evita loop com flag em sessionStorage)
+window.addEventListener('vite:preloadError', () => {
+  if (!sessionStorage.getItem('zc_chunk_reload')) {
+    sessionStorage.setItem('zc_chunk_reload', '1');
+    window.location.reload();
+  }
+});
+
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <App />
