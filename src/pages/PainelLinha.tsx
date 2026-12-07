@@ -8,7 +8,7 @@ import { proximoDiaUtil } from "@/lib/diasUteis";
 import { avancarOPNaFrenteDoDia } from "@/lib/recalcularPosicoes";
 import { MarcaBadge } from "@/components/MarcaBadge";
 import { StatusBadge } from "@/components/StatusBadge";
-import { ArrowLeft, CalendarCheck2, CheckCircle2, ChevronDown, ChevronUp, ClipboardList, Loader2, Factory, Layers, PauseCircle, Play, Thermometer, Trash2, RefreshCw, Droplet } from "lucide-react";
+import { ArrowLeft, CalendarCheck2, CheckCircle2, ChevronDown, ChevronUp, ClipboardList, Loader2, Factory, Layers, PauseCircle, Play, Thermometer, Trash2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/use-toast";
 import { format } from "date-fns";
@@ -192,7 +192,6 @@ export default function PainelLinha({ linha }: PainelLinhaProps) {
   const [ordens, setOrdens] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [confirmMisturaOrdem, setConfirmMisturaOrdem] = useState<any | null>(null);
   const [oleo, setOleo] = useState<Record<string, { oleo_litros: number; base_kg: number }>>({});
   // kg produzidos hoje por ordem (para exibir nos cards de fila)
   const [kgHoje, setKgHoje] = useState<Record<string, number>>({});
@@ -366,14 +365,6 @@ export default function PainelLinha({ linha }: PainelLinhaProps) {
 
     setOrdens((prev) => prev.map((o) => o.id === ordem.id ? { ...o, ...payload } : o));
   }, []);
-
-  const handleIniciarClick = useCallback((ordem: any) => {
-    if (ordem.requer_mistura === false) {
-      setConfirmMisturaOrdem(ordem);
-    } else {
-      iniciarOrdem(ordem);
-    }
-  }, [iniciarOrdem]);
 
   const voltarInicioLinha = async (ordem: any) => {
     const pesando = aindaEmPesagem(ordem);
@@ -1031,44 +1022,6 @@ export default function PainelLinha({ linha }: PainelLinhaProps) {
             </AlertDialogContent>
           </AlertDialog>
 
-          <AlertDialog open={!!confirmMisturaOrdem} onOpenChange={(open) => !open && setConfirmMisturaOrdem(null)}>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle className="flex items-center gap-2">
-                  <RefreshCw className="h-5 w-5 text-amber-500" />
-                  Misturar na linha
-                </AlertDialogTitle>
-                <AlertDialogDescription asChild>
-                  <div className="space-y-2 text-sm text-muted-foreground">
-                    <p>
-                      <span className="font-semibold text-foreground">{confirmMisturaOrdem?.produto}</span>
-                      {" · "}Lote {confirmMisturaOrdem?.lote}
-                    </p>
-                    <p>Este material deve ser misturado na linha antes de iniciar. Já misturou?</p>
-                    {confirmMisturaOrdem?.formula_id && oleo[confirmMisturaOrdem.formula_id] && (() => {
-                      const rec = oleo[confirmMisturaOrdem.formula_id];
-                      return (
-                        <div className="flex items-center gap-2 rounded-md bg-amber-50 border border-amber-200 px-3 py-2 text-amber-800 font-medium">
-                          <Droplet className="h-4 w-4 shrink-0" />
-                          Óleo: {fmtL(rec.oleo_litros)} L / {rec.base_kg} kg →
-                          nesta OP: <span className="font-bold">{calcOleoOP(rec.oleo_litros, rec.base_kg, confirmMisturaOrdem.quantidade)} L</span>
-                        </div>
-                      );
-                    })()}
-                  </div>
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancelar</AlertDialogCancel>
-                <AlertDialogAction
-                  className="bg-amber-500 hover:bg-amber-600 text-white"
-                  onClick={() => { iniciarOrdem(confirmMisturaOrdem); setConfirmMisturaOrdem(null); }}
-                >
-                  Sim, iniciar
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
           </div>
         </>
       ) : (
@@ -1109,7 +1062,7 @@ export default function PainelLinha({ linha }: PainelLinhaProps) {
                 kgHoje={kgHoje[ordem.id] ?? 0}
                 emLinha={emLinha}
                 oleoRec={ordem.formula_id ? (oleo[ordem.formula_id] ?? null) : null}
-                onIniciar={handleIniciarClick}
+                onIniciar={iniciarOrdem}
                 onVerFormula={handleVerFormula}
               />
             ))}
