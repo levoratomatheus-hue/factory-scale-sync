@@ -849,8 +849,15 @@ export default function PainelMistura({ perfilNome = '' }: { perfilNome?: string
           )}
 
           {separarPorLinha.map(([linhaKey, ops]) => {
-            const prioridade = ops.slice(0, 2);
-            const futuras = ops.slice(2);
+            // Classificar pela posição REAL na fila da linha (posicoesFila), não pelo índice da lista de separação
+            const prioridade = ops.filter((o) => {
+              const pos = posicoesFila[o.id];
+              return pos === 1 || pos === 2;
+            });
+            const futuras = ops.filter((o) => {
+              const pos = posicoesFila[o.id];
+              return !pos || pos >= 3;
+            });
             const futurasOpen = futurasAberta[linhaKey] !== false; // aberta por padrão
 
             return (
@@ -861,18 +868,20 @@ export default function PainelMistura({ perfilNome = '' }: { perfilNome?: string
 
                 {/* Prioridade */}
                 <div className="space-y-2 mb-3">
-                  {prioridade.map((ordem, i) => {
-                    const isUrgente = i === 0;
-                    const isEmSeguida = i === 1;
+                  {prioridade.length === 0 && (
+                    <p className="text-xs text-muted-foreground px-1">Nenhuma separação urgente</p>
+                  )}
+                  {prioridade.map((ordem) => {
+                    const pos = posicoesFila[ordem.id];
+                    const isUrgente = pos === 1;
+                    const isEmSeguida = pos === 2;
                     return (
                       <div
                         key={ordem.id}
                         className={`bg-card rounded-lg border p-3 space-y-2 ${
                           isUrgente
                             ? 'border-red-400 dark:border-red-700'
-                            : isEmSeguida
-                            ? 'border-orange-400 dark:border-orange-700'
-                            : ''
+                            : 'border-orange-400 dark:border-orange-700'
                         }`}
                       >
                         {isUrgente && (
@@ -895,9 +904,9 @@ export default function PainelMistura({ perfilNome = '' }: { perfilNome?: string
                             <div className="text-xs text-muted-foreground mt-0.5">
                               Lote {ordem.lote} · {formatKg(ordem.quantidade)} kg
                             </div>
-                            {posicoesFila[ordem.id] && (
+                            {pos && (
                               <div className="text-xs font-medium text-primary mt-0.5">
-                                {posicoesFila[ordem.id]}ª na fila da Linha {ordem.linha}
+                                {pos}ª na fila da Linha {ordem.linha}
                               </div>
                             )}
                             {ordem.formula_id && oleo[ordem.formula_id] && (() => {
@@ -916,9 +925,7 @@ export default function PainelMistura({ perfilNome = '' }: { perfilNome?: string
                             className={`shrink-0 min-h-[44px] sm:min-h-0 sm:h-8 px-3 ${
                               isUrgente
                                 ? 'bg-red-600 hover:bg-red-700 text-white border-red-600'
-                                : isEmSeguida
-                                ? 'border-orange-400 dark:border-orange-700 text-orange-600 dark:text-orange-400'
-                                : ''
+                                : 'border-orange-400 dark:border-orange-700 text-orange-600 dark:text-orange-400'
                             }`}
                             onClick={() => setSepararDialogOrdem(ordem)}
                           >
@@ -943,29 +950,38 @@ export default function PainelMistura({ perfilNome = '' }: { perfilNome?: string
                     </button>
                     {futurasOpen && (
                       <div className="space-y-1.5">
-                        {futuras.map((ordem) => (
-                          <div
-                            key={ordem.id}
-                            className="bg-muted/40 rounded-lg border border-border/60 px-3 py-2 flex items-center gap-3"
-                          >
-                            <div className="min-w-0 flex-1">
-                              <span className="text-xs font-medium text-muted-foreground">{ordem.produto}</span>
-                              <div className="text-xs text-muted-foreground/70">
-                                Lote {ordem.lote} · {formatKg(ordem.quantidade)} kg
-                                {posicoesFila[ordem.id] ? ` · ${posicoesFila[ordem.id]}ª na fila` : ''}
-                              </div>
-                            </div>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="shrink-0 h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
-                              onClick={() => setSepararDialogOrdem(ordem)}
+                        {futuras.map((ordem) => {
+                          const pos = posicoesFila[ordem.id];
+                          return (
+                            <div
+                              key={ordem.id}
+                              className="bg-muted/40 rounded-lg border border-blue-200 dark:border-blue-900/50 px-3 py-2 flex items-center gap-3"
                             >
-                              <Truck className="mr-1 h-3 w-3" />
-                              Separar
-                            </Button>
-                          </div>
-                        ))}
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="text-xs font-medium text-muted-foreground">{ordem.produto}</span>
+                                  {pos && (
+                                    <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400">
+                                      Separação futura – {pos}ª na fila
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-xs text-muted-foreground/70">
+                                  Lote {ordem.lote} · {formatKg(ordem.quantidade)} kg
+                                </div>
+                              </div>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="shrink-0 h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+                                onClick={() => setSepararDialogOrdem(ordem)}
+                              >
+                                <Truck className="mr-1 h-3 w-3" />
+                                Separar
+                              </Button>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
