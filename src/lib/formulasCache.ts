@@ -27,7 +27,7 @@ export type FormulaRow = {
 };
 
 const PAGE_SIZE      = 1_000;
-const CHECK_TTL_MS   = 5  * 60 * 1_000;   // 5 min — intervalo de contagem leve
+const CHECK_TTL_MS   = 30 * 60 * 1_000;   // 30 min — intervalo de contagem leve
 const HARD_TTL_MS    = 12 * 60 * 60 * 1_000; // 12 h — força re-download
 const CONCURRENCY    = 6;                  // lotes de páginas por vez
 const IDB_DB_NAME    = "zc-cache";

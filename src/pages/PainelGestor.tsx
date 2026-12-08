@@ -113,8 +113,11 @@ export default function PainelGestor({ onCriarOP }: PainelGestorProps = {}) {
     setLoading(false);
   }, []);
 
+  const fetchAllRef = useRef(fetchAll);
+  fetchAllRef.current = fetchAll;
+
   useEffect(() => {
-    fetchAll();
+    fetchAllRef.current();
     let timer: ReturnType<typeof setTimeout> | null = null;
     const channel = supabase
       .channel("painel-gestor-v2")
@@ -128,14 +131,14 @@ export default function PainelGestor({ onCriarOP }: PainelGestorProps = {}) {
           return;
         }
         if (timer) clearTimeout(timer);
-        timer = setTimeout(fetchAll, 800);
+        timer = setTimeout(() => fetchAllRef.current(), 800);
       })
       .subscribe();
     return () => {
       if (timer) clearTimeout(timer);
       supabase.removeChannel(channel);
     };
-  }, [fetchAll]);
+  }, []);
 
   // OPs de dias anteriores ainda pendentes
   const pendentesAnteriores = useMemo(

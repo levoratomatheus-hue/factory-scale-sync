@@ -152,6 +152,11 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
     if (aba === 'baixadas') fetchBaixadas();
   }, [aba, fetchBaixadas]);
 
+  const fetchPendentesRef = useRef(fetchPendentes);
+  fetchPendentesRef.current = fetchPendentes;
+  const fetchBaixadasRef = useRef(fetchBaixadas);
+  fetchBaixadasRef.current = fetchBaixadas;
+
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const channel = (supabase as any)
@@ -159,13 +164,13 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'ordens', filter: 'status=eq.concluido' }, () => {
         if (timer) clearTimeout(timer);
         timer = setTimeout(() => {
-          fetchPendentes();
-          if (abaRef.current === 'baixadas') fetchBaixadas();
+          fetchPendentesRef.current();
+          if (abaRef.current === 'baixadas') fetchBaixadasRef.current();
         }, 1500);
       })
       .subscribe();
     return () => { if (timer) clearTimeout(timer); (supabase as any).removeChannel(channel); };
-  }, [fetchPendentes, fetchBaixadas]);
+  }, []);
 
   // ── Ações ─────────────────────────────────────────────────────────────────
 

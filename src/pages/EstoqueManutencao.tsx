@@ -102,12 +102,15 @@ export default function EstoqueManutencao({ papel, perfilNome }: Props) {
     setLoading(false);
   }, []);
 
+  const fetchItemsRef = useRef(fetchItems);
+  fetchItemsRef.current = fetchItems;
+
   useEffect(() => {
-    fetchItems();
+    fetchItemsRef.current();
     let debounce: ReturnType<typeof setTimeout> | null = null;
     const trigger = () => {
       if (debounce) clearTimeout(debounce);
-      debounce = setTimeout(() => fetchItems(), 300);
+      debounce = setTimeout(() => fetchItemsRef.current(), 300);
     };
     const channel = supabase
       .channel("estoque-manutencao-realtime")
@@ -118,7 +121,7 @@ export default function EstoqueManutencao({ papel, perfilNome }: Props) {
       if (debounce) clearTimeout(debounce);
       supabase.removeChannel(channel);
     };
-  }, [fetchItems]);
+  }, []);
 
   async function proximoCodigoDoBanco(): Promise<string> {
     const { data } = await (supabase as any)

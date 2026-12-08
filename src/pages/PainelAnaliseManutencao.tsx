@@ -246,14 +246,24 @@ export default function PainelAnaliseManutencao() {
     setLoading(false);
   }, []);
 
+  const fetchOssRef = useRef(fetchOss);
+  fetchOssRef.current = fetchOss;
+
   useEffect(() => {
-    fetchOss();
+    fetchOssRef.current();
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     const channel = supabase
       .channel("analise-manutencao-realtime")
-      .on("postgres_changes", { event: "*", schema: "public", table: "ordens_servico" }, fetchOss)
+      .on("postgres_changes", { event: "*", schema: "public", table: "ordens_servico" }, () => {
+        if (debounceTimer) clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => fetchOssRef.current(), 1500);
+      })
       .subscribe();
-    return () => { supabase.removeChannel(channel); };
-  }, [fetchOss]);
+    return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      supabase.removeChannel(channel);
+    };
+  }, []);
 
   function aplicarAtalho(id: Exclude<AtalhoId, null>) {
     const { inicio, fim } = calcAtalho(id);

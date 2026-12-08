@@ -295,15 +295,26 @@ export default function PainelAnaliseReaproveitamento() {
     setLoading(false);
   }, []);
 
+  const fetchListaRef = useRef(fetchLista);
+  fetchListaRef.current = fetchLista;
+
   useEffect(() => {
-    fetchLista();
+    fetchListaRef.current();
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const trigger = () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => fetchListaRef.current(), 1500);
+    };
     const channel = (supabase as any)
       .channel("analise-reaprov-realtime")
-      .on("postgres_changes", { event: "*", schema: "public", table: "reaproveitamentos" }, fetchLista)
-      .on("postgres_changes", { event: "*", schema: "public", table: "reaproveitamentos_materiais" }, fetchLista)
+      .on("postgres_changes", { event: "*", schema: "public", table: "reaproveitamentos" }, trigger)
+      .on("postgres_changes", { event: "*", schema: "public", table: "reaproveitamentos_materiais" }, trigger)
       .subscribe();
-    return () => { supabase.removeChannel(channel); };
-  }, [fetchLista]);
+    return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      supabase.removeChannel(channel);
+    };
+  }, []);
 
   function aplicarAtalho(id: Exclude<AtalhoId, null>) {
     const { inicio, fim } = calcAtalho(id);

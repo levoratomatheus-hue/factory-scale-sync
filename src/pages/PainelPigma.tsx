@@ -177,6 +177,11 @@ export default function PainelPigma({ perfilNome, papel }: Props) {
     if (aba === 'concluidas') fetchConcluidas();
   }, [aba, fetchConcluidas]);
 
+  const fetchPendentesRef = useRef(fetchPendentes);
+  fetchPendentesRef.current = fetchPendentes;
+  const fetchConcluidasRef = useRef(fetchConcluidas);
+  fetchConcluidasRef.current = fetchConcluidas;
+
   // Realtime com debounce 1500 ms
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -190,8 +195,8 @@ export default function PainelPigma({ perfilNome, papel }: Props) {
       }, () => {
         if (timer) clearTimeout(timer);
         timer = setTimeout(() => {
-          fetchPendentes();
-          if (abaRef.current === 'concluidas') fetchConcluidas();
+          fetchPendentesRef.current();
+          if (abaRef.current === 'concluidas') fetchConcluidasRef.current();
         }, 1500);
       })
       .subscribe();
@@ -199,7 +204,7 @@ export default function PainelPigma({ perfilNome, papel }: Props) {
       if (timer) clearTimeout(timer);
       (supabase as any).removeChannel(channel);
     };
-  }, [fetchPendentes, fetchConcluidas]);
+  }, []);
 
   // ── Fórmula lazy ──────────────────────────────────────────────────────────
 

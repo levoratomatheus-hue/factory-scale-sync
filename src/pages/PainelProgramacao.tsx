@@ -895,6 +895,9 @@ export default function PainelProgramacao() {
     fetchOrdens(data, false);
   }, [data, fetchOrdens]);
 
+  const fetchOrdensRef = useRef(fetchOrdens);
+  fetchOrdensRef.current = fetchOrdens;
+
   // Subscription única — escuta ordens e registros_diarios
   // Ignora eventos irrelevantes para o dia atual antes de disparar refetch
   useEffect(() => {
@@ -910,7 +913,7 @@ export default function PainelProgramacao() {
         if (!relevante) return;
       }
       if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => fetchOrdens(dataRef.current, false), 1500);
+      debounceTimer = setTimeout(() => fetchOrdensRef.current(dataRef.current, false), 1500);
     };
     const channel = supabase
       .channel('programacao-ordens')
@@ -921,7 +924,7 @@ export default function PainelProgramacao() {
       if (debounceTimer) clearTimeout(debounceTimer);
       supabase.removeChannel(channel);
     };
-  }, [fetchOrdens]);
+  }, []);
 
   const fetchNotas = useCallback(async () => {
     const { data: rows } = await (supabase as any)
