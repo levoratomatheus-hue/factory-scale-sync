@@ -87,6 +87,8 @@ export default function CriarOrdem({ prefillLote, onPrefillConsumed }: CriarOrde
   const { perfil } = useAuth();
   const [saving, setSaving] = useState(false);
   const submittingRef = useRef(false); // guard síncrono contra double-submit
+  const comparatorRanForRef = useRef<string | null>(null);
+  const acertosRanForRef = useRef<string | null>(null);
   const [buscando, setBuscando] = useState(false);
   const [loteEncontrado, setLoteEncontrado] = useState<boolean | null>(null);
   const [loteJaTemOP, setLoteJaTemOP] = useState(false);
@@ -287,22 +289,27 @@ toast({ title: 'Lote não encontrado no cadastro', variant: 'destructive' });
   // ── Sugestão automática de marca ─────────────────────────────────────────
   useEffect(() => {
     if (!formulaId || loteEncontrado !== true) return;
+    // Aguarda useFormula terminar quando tamanhoBatelada está definido
+    if (tamanhoBatelada && itens.length === 0) return;
     if (marcaSugeridaRef.current) return; // já sugeriu para este lote — não sobrescreve
-    inferirMarcaFormula(formulaId).then((marca) => {
+    inferirMarcaFormula(formulaId, itens.length > 0 ? itens : undefined).then((marca) => {
       if (!marca) return; // mista ou sem MPs no estoque — deixa em branco
       if (marcaSugeridaRef.current) return; // usuário definiu durante a query
       if (form.getValues('marca')) return; // usuário definiu durante a query (race condition)
       form.setValue('marca', marca);
       marcaSugeridaRef.current = true;
     });
-  }, [formulaId, loteEncontrado, form]);
+  }, [formulaId, loteEncontrado, tamanhoBatelada, itens, form]);
 
   // ── Comparador TID × Excel ────────────────────────────────────────────────
-  const runComparison = useCallback(async (fid: string) => {
+  const runComparison = useCallback(async (
+    fid: string,
+    preloadedTidItens?: { cod_mp: string | null; materia_prima: string; percentual: number }[],
+  ) => {
     setComparatorLoading(true);
     setComparator(null);
     try {
-      const resultado = await compararFormulas(fid);
+      const resultado = await compararFormulas(fid, preloadedTidItens);
       setComparator(resultado);
     } catch {
       // falha silenciosa — não bloqueia a OP
@@ -312,9 +319,16 @@ toast({ title: 'Lote não encontrado no cadastro', variant: 'destructive' });
   }, []);
 
   useEffect(() => {
-    if (!formulaId || loteEncontrado !== true) return;
-    runComparison(formulaId);
-  }, [formulaId, loteEncontrado, runComparison]);
+    if (!formulaId || loteEncontrado !== true) {
+      comparatorRanForRef.current = null;
+      return;
+    }
+    // Aguarda useFormula terminar quando tamanhoBatelada está definido
+    if (tamanhoBatelada && itens.length === 0) return;
+    if (comparatorRanForRef.current === formulaId) return;
+    comparatorRanForRef.current = formulaId;
+    runComparison(formulaId, itens.length > 0 ? itens : undefined);
+  }, [formulaId, loteEncontrado, tamanhoBatelada, itens, runComparison]);
 
   // ── Copiar fórmula do SDR ────────────────────────────────────────────────
   const copiarFormulaSdr = useCallback(async (sdr: SdrAlerta) => {
@@ -395,7 +409,17 @@ toast({ title: 'Lote não encontrado no cadastro', variant: 'destructive' });
   }, [formulaId, loteEncontrado]);
 
   useEffect(() => {
-    if (!formulaId || loteEncontrado !== true) { setAcertosEnriquecidos([]); return; }
+    if (!formulaId || loteEncontrado !== true) {
+      setAcertosEnriquecidos([]);
+      acertosRanForRef.current = null;
+      return;
+    }
+    // Aguarda useFormula terminar quando tamanhoBatelada está definido
+    if (tamanhoBatelada && itens.length === 0) return;
+    if (acertosRanForRef.current === formulaId) return;
+    acertosRanForRef.current = formulaId;
+
+    const formulaItensSnap = itens.length > 0 ? itens : null;
     let cancelled = false;
     (async () => {
       // 1. Acertos para esta fórmula
@@ -413,7 +437,10 @@ toast({ title: 'Lote não encontrado no cadastro', variant: 'destructive' });
       const lotes = [...new Set((acertosRaw as any[]).map((a: any) => a.acerto_lote).filter(Boolean))];
 
       const [formulaItensResult, ordensResult] = await Promise.all([
-        supabase.from('formulas').select('cod_mp, materia_prima, percentual').eq('formula_id', formulaId),
+        // Usa itens já carregados em memória; só vai ao banco se useFormula não carregou
+        formulaItensSnap
+          ? Promise.resolve({ data: formulaItensSnap })
+          : supabase.from('formulas').select('cod_mp, materia_prima, percentual').eq('formula_id', formulaId),
         lotes.length > 0
           ? supabase.from('ordens').select('lote, quantidade').in('lote', lotes)
           : Promise.resolve({ data: [] as any[] }),
@@ -456,7 +483,7 @@ toast({ title: 'Lote não encontrado no cadastro', variant: 'destructive' });
       if (!cancelled) setAcertosEnriquecidos(enriched);
     })();
     return () => { cancelled = true; };
-  }, [formulaId, loteEncontrado]);
+  }, [formulaId, loteEncontrado, tamanhoBatelada, itens]);
 
   const criarOrdem = async (values: OrdemFormValues) => {
     // saving já foi setado em onSubmit — não setar aqui para evitar duplicação
@@ -520,7 +547,8 @@ toast({ title: 'Lote não encontrado no cadastro', variant: 'destructive' });
     ]);
 
     toast({ title: 'Ordem criada com sucesso! Acesse Pré-Programação para datá-la.' });
-    fetchLotesDisponiveis();
+    // Remove o lote da lista local — evita 5 queries de refresh
+    if (loteNum > 0) setLotesDisponiveis((prev) => prev.filter((l) => l.lote !== loteNum));
     form.reset({ lote: '', produto: '', quantidade: 0, marca: '' });
     setLoteEncontrado(null);
     setFormulaId(null);
@@ -552,7 +580,8 @@ toast({ title: 'Lote não encontrado no cadastro', variant: 'destructive' });
     try {
       if (formulaId) {
         try {
-          const faltantes = await verificarEstoqueOP(formulaId, values.quantidade);
+          // Passa itens já carregados em memória — elimina re-fetch de formulas antes do INSERT
+          const faltantes = await verificarEstoqueOP(formulaId, values.quantidade, undefined, itens.length > 0 ? itens : undefined);
           if (faltantes.length > 0) {
             setMpsFaltantes(faltantes);
             setValuesParaForcar(values);

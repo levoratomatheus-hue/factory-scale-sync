@@ -9,6 +9,7 @@ export interface FormulaItem {
   unidade: string | null;
   percentual: number;
   quantidade_kg: number;
+  cod_mp: string | null;
 }
 
 export function useFormula(formulaId: string | null, tamanhoBatelada: number | null) {
@@ -32,7 +33,7 @@ export function useFormula(formulaId: string | null, tamanhoBatelada: number | n
 
     supabase
       .from('formulas')
-      .select('id, sequencia, materia_prima, fornecedor, unidade, percentual')
+      .select('id, sequencia, materia_prima, fornecedor, unidade, percentual, cod_mp')
       .eq('formula_id', formulaId)
       .order('sequencia', { ascending: true })
       .then(({ data, error: err }) => {

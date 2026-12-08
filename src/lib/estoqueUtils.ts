@@ -117,9 +117,15 @@ async function localizarEstoque(cods: string[]): Promise<Map<string, EstoqueRef>
  */
 export async function inferirMarcaFormula(
   formulaId: string,
+  preloadedItens?: { cod_mp: string | null }[],
 ): Promise<'Pigma' | 'Zan Collor' | null> {
-  const itensFormula = await fetchFormulaItens(formulaId);
-  const cods = itensFormula.map((i) => i.cod_mp).filter(Boolean) as string[];
+  let cods: string[];
+  if (preloadedItens) {
+    cods = preloadedItens.map((i) => i.cod_mp).filter(Boolean) as string[];
+  } else {
+    const itensFormula = await fetchFormulaItens(formulaId);
+    cods = itensFormula.map((i) => i.cod_mp).filter(Boolean) as string[];
+  }
   if (cods.length === 0) return null;
 
   const mapa = await localizarEstoque(cods);
@@ -420,12 +426,15 @@ export async function verificarEstoqueOP(
   formulaId: string,
   quantidade: number,
   reaproveitamentoId?: string | null,
+  preloadedFormulaItens?: { cod_mp: string | null; materia_prima: string; percentual: number }[],
 ): Promise<MpFaltante[]> {
   let rawItens: { cod: string | null; materia_prima: string; percentual: number }[];
 
   if (reaproveitamentoId) {
     const reapItens = await fetchReaproveitamentoItens(reaproveitamentoId);
     rawItens = reapItens.map((i) => ({ cod: i.cod_tid, materia_prima: i.materia_prima, percentual: i.percentual }));
+  } else if (preloadedFormulaItens) {
+    rawItens = preloadedFormulaItens.map((i) => ({ cod: i.cod_mp, materia_prima: i.materia_prima, percentual: i.percentual }));
   } else {
     const formulaItens = await fetchFormulaItens(formulaId);
     rawItens = formulaItens.map((i) => ({ cod: i.cod_mp, materia_prima: i.materia_prima, percentual: i.percentual }));

@@ -182,22 +182,28 @@ const VAZIO: ResultadoComparacao = {
   substituicoesAplicadas: [],
 };
 
-export async function compararFormulas(formulaId: string): Promise<ResultadoComparacao> {
+export async function compararFormulas(
+  formulaId: string,
+  preloadedTidItens?: { cod_mp: string | null; materia_prima: string; percentual: number }[],
+): Promise<ResultadoComparacao> {
   // Normaliza: garante string sem espaços, independente do que vier do cadastro_lotes
   const fid = String(formulaId ?? '').trim();
   if (!fid) return VAZIO;
 
-  // 3 queries em paralelo + depara do cache (instantâneo após 1ª chamada)
+  // 2–3 queries em paralelo + depara do cache (instantâneo após 1ª chamada)
+  // Se preloadedTidItens fornecido, pula a query à tabela formulas
   const [excelResult, tidResult, chaveResult, depara] = await Promise.all([
     (supabase as any)
       .from('formulas_excel')
       .select('cod_mp_excel, materia_prima, percentual')
       .eq('formula_id', fid),
-    (supabase as any)
-      .from('formulas')
-      .select('cod_mp, materia_prima, percentual')
-      .eq('formula_id', fid)
-      .order('sequencia', { ascending: true }),
+    preloadedTidItens
+      ? Promise.resolve({ data: preloadedTidItens, error: null })
+      : (supabase as any)
+          .from('formulas')
+          .select('cod_mp, materia_prima, percentual')
+          .eq('formula_id', fid)
+          .order('sequencia', { ascending: true }),
     // produto_chave: coluna pode não existir — erro é ignorado via .data
     (supabase as any)
       .from('formulas_excel')
