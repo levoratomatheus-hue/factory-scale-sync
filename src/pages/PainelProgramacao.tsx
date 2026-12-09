@@ -5,7 +5,7 @@ import { ptBR } from "date-fns/locale";
 import { supabase } from "@/integrations/supabase/client";
 import { estornarEstoqueOP, ajustarEstoqueOP, baixarEstoqueOP } from "@/lib/estoqueUtils";
 import { StatusBadge } from "@/components/StatusBadge";
-import { GripVertical, Loader2, CalendarDays, ArrowRightLeft, Pencil, Trash2, Undo2, CheckCircle2, AlertTriangle, CalendarCheck2, Clock, FlaskConical, Lock, LockOpen, BookOpen, CalendarRange, PauseCircle, Plus, X, ShoppingCart, Package, MoreVertical, ChevronDown, Info, RefreshCw, RotateCcw, Shuffle } from "lucide-react";
+import { GripVertical, Loader2, CalendarDays, ArrowRightLeft, Pencil, Trash2, Undo2, CheckCircle2, AlertTriangle, CalendarCheck2, Clock, FlaskConical, Lock, LockOpen, BookOpen, CalendarRange, PauseCircle, Plus, X, ShoppingCart, Package, MoreVertical, ChevronDown, Info, RefreshCw, RotateCcw, Shuffle, Tag } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -356,6 +356,7 @@ const SortableCard = memo(function SortableCard({
   onToggleDestino,
   onVoltarParaPesagem,
   onEnviarParaMistura,
+  onEtiquetasAntecipadas,
   isMobile,
 }: {
   ordem: Ordem;
@@ -378,6 +379,7 @@ const SortableCard = memo(function SortableCard({
   onToggleDestino: (ordem: Ordem) => void;
   onVoltarParaPesagem: (ordem: Ordem) => void;
   onEnviarParaMistura: (ordem: Ordem) => void;
+  onEtiquetasAntecipadas: (ordem: Ordem) => void;
   isMobile?: boolean;
 }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -581,6 +583,7 @@ const SortableCard = memo(function SortableCard({
                 <button onClick={(e) => { e.stopPropagation(); onLab(ordem); }} className={ordem.obs_laboratorio ? "text-violet-500 hover:text-violet-600" : "text-muted-foreground/50 hover:text-violet-500"} title="Lab"><FlaskConical className="h-3.5 w-3.5" /></button>
                 <button onClick={(e) => { e.stopPropagation(); onAddParada(ordem); }} className="text-muted-foreground/50 hover:text-amber-600" title="Parada"><PauseCircle className="h-3.5 w-3.5" /></button>
                 <button onClick={(e) => { e.stopPropagation(); onExcluir(ordem); }} className="text-muted-foreground/50 hover:text-destructive" title="Excluir"><Trash2 className="h-3.5 w-3.5" /></button>
+                <button onClick={(e) => { e.stopPropagation(); onEtiquetasAntecipadas(ordem); }} className="text-muted-foreground/50 hover:text-orange-500" title="Etiquetas antecipadas"><Tag className="h-3.5 w-3.5" /></button>
               </div>
             )}
 
@@ -605,8 +608,9 @@ const SortableCard = memo(function SortableCard({
                   ...(ordem.formula_id    ? [{ icon: BookOpen, label: 'Fórmula', color: 'text-primary', action: () => { onDblClick(ordem); setAcoesAbertas(false); } }] : []),
                   { icon: ordem.tipo_op === 'estoque' ? Package : ShoppingCart, label: ordem.tipo_op === 'estoque' ? 'Estoque' : 'Venda', color: ordem.tipo_op === 'estoque' ? 'text-purple-600' : 'text-blue-600', action: () => { onToggleDestino(ordem); setAcoesAbertas(false); } },
                   { icon: FlaskConical,   label: 'Lab',         color: ordem.obs_laboratorio ? 'text-violet-600' : 'text-muted-foreground', action: () => { onLab(ordem);      setAcoesAbertas(false); } },
-                  { icon: PauseCircle,    label: 'Parada',      color: 'text-amber-600',     action: () => { onAddParada(ordem);        setAcoesAbertas(false); } },
-                  { icon: Trash2,         label: 'Excluir',     color: 'text-destructive',   action: () => { onExcluir(ordem);          setAcoesAbertas(false); } },
+                  { icon: PauseCircle,    label: 'Parada',      color: 'text-amber-600',     action: () => { onAddParada(ordem);               setAcoesAbertas(false); } },
+                  { icon: Trash2,         label: 'Excluir',     color: 'text-destructive',   action: () => { onExcluir(ordem);                 setAcoesAbertas(false); } },
+                  { icon: Tag,            label: 'Etiq. Antec.', color: 'text-orange-500',   action: () => { onEtiquetasAntecipadas(ordem);    setAcoesAbertas(false); } },
                 ].map(({ icon: Icon, label, color, action }) => (
                   <button key={label} onClick={action} className={`flex items-center gap-1.5 px-2.5 py-2 rounded-lg bg-muted active:bg-muted/70 text-xs font-medium min-h-[44px] ${color}`}>
                     <Icon className="h-3.5 w-3.5 shrink-0" />{label}
@@ -644,6 +648,7 @@ const LinhaColumn = memo(function LinhaColumn({
   onToggleDestino,
   onVoltarParaPesagem,
   onEnviarParaMistura,
+  onEtiquetasAntecipadas,
   isMobile,
 }: {
   linha: number;
@@ -667,6 +672,7 @@ const LinhaColumn = memo(function LinhaColumn({
   onToggleDestino: (ordem: Ordem) => void;
   onVoltarParaPesagem: (ordem: Ordem) => void;
   onEnviarParaMistura: (ordem: Ordem) => void;
+  onEtiquetasAntecipadas: (ordem: Ordem) => void;
   isMobile?: boolean;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: `linha-${linha}` });
@@ -708,7 +714,7 @@ const LinhaColumn = memo(function LinhaColumn({
             </div>
           ) : (
             ordens.map((ordem) => (
-              <SortableCard key={ordem.id} ordem={ordem} registros={registrosDoDia[ordem.id] ?? EMPTY_REGS} dataSelecionada={dataSelecionada} onReprogramarClick={onReprogramarClick} onDblClick={onDblClick} onEditar={onEditar} onExcluir={onExcluir} onVoltarFila={onVoltarFila} onForcarConclusao={onForcarConclusao} onRegistrarDia={onRegistrarDia} onVerDetalhes={onVerDetalhes} onLab={onLab} onToggleConfirmado={onToggleConfirmado} onEditarRegistro={onEditarRegistro} onDeletarRegistro={onDeletarRegistro} onEditarEmissao={onEditarEmissao} onAddParada={onAddParada} onToggleDestino={onToggleDestino} onVoltarParaPesagem={onVoltarParaPesagem} onEnviarParaMistura={onEnviarParaMistura} isMobile={isMobile} />
+              <SortableCard key={ordem.id} ordem={ordem} registros={registrosDoDia[ordem.id] ?? EMPTY_REGS} dataSelecionada={dataSelecionada} onReprogramarClick={onReprogramarClick} onDblClick={onDblClick} onEditar={onEditar} onExcluir={onExcluir} onVoltarFila={onVoltarFila} onForcarConclusao={onForcarConclusao} onRegistrarDia={onRegistrarDia} onVerDetalhes={onVerDetalhes} onLab={onLab} onToggleConfirmado={onToggleConfirmado} onEditarRegistro={onEditarRegistro} onDeletarRegistro={onDeletarRegistro} onEditarEmissao={onEditarEmissao} onAddParada={onAddParada} onToggleDestino={onToggleDestino} onVoltarParaPesagem={onVoltarParaPesagem} onEnviarParaMistura={onEnviarParaMistura} onEtiquetasAntecipadas={onEtiquetasAntecipadas} isMobile={isMobile} />
             ))
           )}
         </div>
@@ -780,6 +786,9 @@ export default function PainelProgramacao() {
   const [editandoRegistro, setEditandoRegistro] = useState(false);
   const [ordemParaParada, setOrdemParaParada] = useState<Ordem | null>(null);
   const [paradaMotivo, setParadaMotivo] = useState("");
+  const [confirmEtiquetasAntecipadas, setConfirmEtiquetasAntecipadas] = useState<Ordem | null>(null);
+  const [etiqQtd, setEtiqQtd] = useState('');
+  const [etiqDataProd, setEtiqDataProd] = useState('');
 
   // Modal parada avulsa (gestor)
   const [modalParadaAvulsaAberto, setModalParadaAvulsaAberto] = useState(false);
@@ -1950,6 +1959,11 @@ export default function PainelProgramacao() {
                     onEditarEmissao={handleEditarEmissaoClick}
                     onAddParada={setOrdemParaParada}
                     onToggleDestino={handleToggleDestino}
+                    onEtiquetasAntecipadas={(ordem) => {
+                      setConfirmEtiquetasAntecipadas(ordem);
+                      setEtiqQtd(String(Math.floor(ordem.quantidade / 25)));
+                      setEtiqDataProd(ordem.data_programacao);
+                    }}
                     isMobile={isMobile}
                   />
                 );
@@ -2838,6 +2852,87 @@ export default function PainelProgramacao() {
               {registrando && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               <CalendarCheck2 className="mr-1.5 h-4 w-4" />
               Salvar Registro
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Dialog: Etiquetas Antecipadas ── */}
+      <Dialog
+        open={!!confirmEtiquetasAntecipadas}
+        onOpenChange={(open) => { if (!open) setConfirmEtiquetasAntecipadas(null); }}
+      >
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Tag className="h-4 w-4 text-orange-500" />
+              Etiquetas antecipadas
+            </DialogTitle>
+            <DialogDescription>
+              <span className="font-medium text-foreground">{confirmEtiquetasAntecipadas?.produto}</span>
+              {' — '}Lote {confirmEtiquetasAntecipadas?.lote}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="py-2 space-y-3">
+            <div className="space-y-1">
+              <label className="text-sm font-medium">Quantidade de etiquetas</label>
+              <input
+                type="number"
+                min={1}
+                value={etiqQtd}
+                onChange={(e) => setEtiqQtd(e.target.value)}
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-sm font-medium">Peso por etiqueta</label>
+              <input
+                type="text"
+                value="25,000 kg"
+                readOnly
+                className="w-full rounded-md border border-input bg-muted px-3 py-2 text-sm text-muted-foreground cursor-default"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-sm font-medium">Data de fabricação</label>
+              <input
+                type="date"
+                value={etiqDataProd}
+                onChange={(e) => setEtiqDataProd(e.target.value)}
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+              />
+            </div>
+            {etiqQtd && Number(etiqQtd) > 0 && (
+              <p className="text-sm text-muted-foreground rounded-md bg-muted px-3 py-2">
+                Serão impressas <span className="font-semibold text-foreground">{etiqQtd}</span> etiqueta{Number(etiqQtd) !== 1 ? 's' : ''} de <span className="font-semibold text-foreground">25,000 kg</span>.
+              </p>
+            )}
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setConfirmEtiquetasAntecipadas(null)}>
+              Cancelar
+            </Button>
+            <Button
+              disabled={!etiqQtd || Number(etiqQtd) <= 0 || !etiqDataProd}
+              onClick={async () => {
+                if (!confirmEtiquetasAntecipadas) return;
+                const [y, m, d] = etiqDataProd.split('-');
+                const dataProdFmt = `${d}/${m}/${y}`;
+                setConfirmEtiquetasAntecipadas(null);
+                const { imprimirEtiquetasProducao } = await import('@/lib/printEtiqueta');
+                await imprimirEtiquetasProducao(
+                  {
+                    produto: confirmEtiquetasAntecipadas.produto,
+                    marca: confirmEtiquetasAntecipadas.marca,
+                    lote: confirmEtiquetasAntecipadas.lote,
+                    dataProd: dataProdFmt,
+                  },
+                  [{ qty: Number(etiqQtd), peso: 25 }],
+                );
+              }}
+            >
+              <Tag className="h-4 w-4 mr-1.5" />
+              Imprimir
             </Button>
           </DialogFooter>
         </DialogContent>
