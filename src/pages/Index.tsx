@@ -566,7 +566,7 @@ export default function Index() {
                   : activeTab === 'ferramentas_manutencao'
                   ? <FerramentasManutencao papel={perfil.papel} perfilNome={perfil.nome} />
                   : activeTab === 'preventivas_manutencao'
-                  ? <PreventivasManutencao />
+                  ? <PreventivasManutencao isGestor={perfil.papel === 'gestor'} />
                   : <PainelManutencao papel={perfil.papel} perfilId={perfil.id} perfilNome={perfil.nome} />}
               </Suspense>
             </ErrorBoundary>
@@ -1651,7 +1651,7 @@ export default function Index() {
               )}
               {mountedTabs.has('preventivas_manutencao') && (
                 <KeepAlive active={activeTab === 'preventivas_manutencao'}>
-                  <Suspense fallback={TAB_LOADING}><PreventivasManutencao /></Suspense>
+                  <Suspense fallback={TAB_LOADING}><PreventivasManutencao isGestor={perfil.papel === 'gestor'} /></Suspense>
                 </KeepAlive>
               )}
               {mountedTabs.has('cadastro_equipamentos') && (

@@ -31,9 +31,20 @@ interface Equipamento {
   setor: string | null;
   status: string;
   criado_em: string | null;
+  tipo_id: string | null;
+  tensao_v: number | null;
+  corrente_nominal_a: number | null;
+  observacoes: string | null;
 }
 
-const emptyForm = { nome: "", tag: "", linha: "", setor: "", status: "ativo" };
+interface PreventivaTipo {
+  id: string;
+  nome: string;
+  ordem: number;
+  ativo: boolean;
+}
+
+const emptyForm = { nome: "", tag: "", linha: "", setor: "", status: "ativo", tipo_id: "", tensao_v: "", corrente_nominal_a: "", observacoes: "" };
 
 const SETOR_PREFIXO: Record<string, string> = {
   "Produção": "EQP",
@@ -51,18 +62,25 @@ export default function CadastroEquipamentos() {
   const [confirmDelete, setConfirmDelete] = useState<Equipamento | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [busca, setBusca] = useState("");
+  const [preventivaTipos, setPreventivaTipos] = useState<PreventivaTipo[]>([]);
   const [setorFiltro, setSetorFiltro] = useState("todos");
 
   const fetchEquipamentos = useCallback(async () => {
     const { data, error } = await (supabase as any)
       .from("equipamentos")
-      .select("id, nome, tag, linha, setor, status, criado_em")
+      .select("id, nome, tag, linha, setor, status, criado_em, tipo_id, tensao_v, corrente_nominal_a, observacoes")
       .order("tag", { ascending: true, nullsFirst: false });
     if (!error) setEquipamentos(data ?? []);
     setLoading(false);
   }, []);
 
   useEffect(() => { fetchEquipamentos(); }, [fetchEquipamentos]);
+
+  useEffect(() => {
+    supabase.from("preventiva_tipos").select("id,nome,ordem,ativo").eq("ativo", true).order("ordem").then(({ data }) => {
+      if (data) setPreventivaTipos(data as PreventivaTipo[]);
+    });
+  }, []);
 
   async function buscarProximaTag(prefixo: string) {
     setLoadingTag(true);
@@ -113,6 +131,10 @@ export default function CadastroEquipamentos() {
       linha: eq.linha != null ? String(eq.linha) : "",
       setor: eq.setor ?? "",
       status: eq.status,
+      tipo_id: eq.tipo_id ?? "",
+      tensao_v: eq.tensao_v != null ? String(eq.tensao_v) : "",
+      corrente_nominal_a: eq.corrente_nominal_a != null ? String(eq.corrente_nominal_a) : "",
+      observacoes: eq.observacoes ?? "",
     });
     setDialogOpen(true);
   }
@@ -129,6 +151,10 @@ export default function CadastroEquipamentos() {
       linha: form.linha ? parseInt(form.linha) : null,
       setor: form.setor.trim() || null,
       status: form.status,
+      tipo_id: form.tipo_id || null,
+      tensao_v: form.tensao_v ? parseFloat(form.tensao_v) : null,
+      corrente_nominal_a: form.corrente_nominal_a ? parseFloat(form.corrente_nominal_a) : null,
+      observacoes: form.observacoes.trim() || null,
     };
     const { error } = editing
       ? await (supabase as any).from("equipamentos").update(payload).eq("id", editing.id)
@@ -388,6 +414,50 @@ export default function CadastroEquipamentos() {
                   max={10}
                 />
               </div>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium">Tipo (preventiva)</label>
+              <Select value={form.tipo_id || "__none__"} onValueChange={(v) => setForm((p) => ({ ...p, tipo_id: v === "__none__" ? "" : v }))}>
+                <SelectTrigger><SelectValue placeholder="Nenhum" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">Nenhum</SelectItem>
+                  {preventivaTipos.map((t) => (
+                    <SelectItem key={t.id} value={t.id}>{t.nome}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">Tensao (V)</label>
+                <Input
+                  type="number"
+                  step="0.1"
+                  value={form.tensao_v}
+                  onChange={(e) => setForm((p) => ({ ...p, tensao_v: e.target.value }))}
+                  placeholder="220"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">Corrente nominal (A)</label>
+                <Input
+                  type="number"
+                  step="0.1"
+                  value={form.corrente_nominal_a}
+                  onChange={(e) => setForm((p) => ({ ...p, corrente_nominal_a: e.target.value }))}
+                  placeholder="10.5"
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium">Observacoes</label>
+              <textarea
+                value={form.observacoes}
+                onChange={(e) => setForm((p) => ({ ...p, observacoes: e.target.value }))}
+                placeholder="Opcional"
+                rows={2}
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+              />
             </div>
             <div className="space-y-1.5">
               <label className="text-sm font-medium">Status</label>
