@@ -903,7 +903,7 @@ export default function PainelLinha({ linha }: PainelLinhaProps) {
             </div>
             <span className="text-sm text-muted-foreground shrink-0">Lote {emLinha.lote}</span>
             <div className="flex items-center gap-1.5 shrink-0">
-              <Button variant="outline" onClick={() => setParadaOpen(true)} className="min-h-[44px] sm:min-h-0 sm:h-7 px-2.5 sm:px-2 text-xs gap-1">
+              <Button variant="outline" onClick={() => setParadaOpen(true)} className="min-h-[44px] sm:min-h-0 sm:h-7 px-2.5 sm:px-2 text-xs gap-1 text-red-600 border-red-300 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:border-red-700 dark:hover:bg-red-950/30">
                 <PauseCircle className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                 <span className="hidden xs:inline">Nova Parada</span>
                 <span className="xs:hidden">Parada</span>
@@ -927,7 +927,7 @@ export default function PainelLinha({ linha }: PainelLinhaProps) {
                 <button
                   type="button"
                   onClick={() => setSecandoConfirmOpen(true)}
-                  className="flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground rounded-md border px-2 py-1 transition-colors"
+                  className="flex items-center gap-1 text-xs font-medium text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300 rounded-md border border-red-300 dark:border-red-700 hover:bg-red-50 dark:hover:bg-red-950/30 px-2 py-1 transition-colors"
                 >
                   <Clock className="h-3.5 w-3.5" />
                   Finalizar depois
