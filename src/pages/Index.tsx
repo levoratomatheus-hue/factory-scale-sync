@@ -1,7 +1,7 @@
 import { useState, useCallback, useMemo, useEffect, memo, ReactNode, lazy, Suspense } from 'react';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { supabase } from '@/integrations/supabase/client';
-import { LayoutDashboard, Scale, PlusCircle, History, FileUp, LogOut, Loader2, FlaskConical, Factory, ShieldCheck, CalendarDays, BarChart2, ChevronDown, Package, Briefcase, ClipboardList, Wrench, Settings, Home, Hammer, Sun, Moon, PauseCircle, Sheet, TestTube2, ShoppingCart, Recycle, Palette, Inbox, ArrowLeftRight, Search, Boxes, Hash, Truck } from 'lucide-react';
+import { LayoutDashboard, Scale, PlusCircle, History, FileUp, LogOut, Loader2, FlaskConical, Factory, ShieldCheck, CalendarDays, BarChart2, ChevronDown, Package, Briefcase, ClipboardList, Wrench, Settings, Home, Hammer, Sun, Moon, PauseCircle, Sheet, TestTube2, ShoppingCart, Recycle, Palette, Inbox, ArrowLeftRight, Search, Boxes, Hash, Truck, Printer } from 'lucide-react';
 import Login from './Login';
 
 // Recarrega uma vez se um chunk JS não existir mais no servidor após deploy.
@@ -79,6 +79,7 @@ const GestaoReunioes                = lazyWithRetry(() => import('./GestaoReunio
 const GestaoRNC                     = lazyWithRetry(() => import('./GestaoRNC'));
 const PainelExpedicao               = lazyWithRetry(() => import('./PainelExpedicao'));
 const PainelPigma                   = lazyWithRetry(() => import('./PainelPigma'));
+const GeradorEtiqueta               = lazyWithRetry(() => import('./GeradorEtiqueta'));
 import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/hooks/useTheme';
 import { AlertaRelatorioMP } from '@/components/AlertaRelatorioMP';
@@ -125,7 +126,8 @@ type TabGestorId =
   | 'reunioes_gestao'
   | 'rnc'
   | 'expedicao'
-  | 'pigma';
+  | 'pigma'
+  | 'gerador_etiqueta';
 
 const gruposGestor = [
   {
@@ -164,10 +166,11 @@ const gruposGestor = [
     label: 'Qualidade',
     icon: ShieldCheck,
     items: [
-      { id: 'liberacao'  as TabGestorId, label: 'Liberação',           icon: ShieldCheck  },
-      { id: 'expedicao'  as TabGestorId, label: 'Expedição',           icon: Truck        },
-      { id: 'pigma'      as TabGestorId, label: 'Pigma',               icon: Package      },
-      { id: 'rnc'        as TabGestorId, label: 'Reclamações (RNC)',   icon: ClipboardList },
+      { id: 'liberacao'       as TabGestorId, label: 'Liberação',           icon: ShieldCheck  },
+      { id: 'expedicao'       as TabGestorId, label: 'Expedição',           icon: Truck        },
+      { id: 'pigma'           as TabGestorId, label: 'Pigma',               icon: Package      },
+      { id: 'rnc'             as TabGestorId, label: 'Reclamações (RNC)',   icon: ClipboardList },
+      { id: 'gerador_etiqueta' as TabGestorId, label: 'Gerador de Etiqueta', icon: Printer      },
     ],
   },
   {
@@ -1769,6 +1772,9 @@ export default function Index() {
                     <PainelPigma perfilNome={perfil.nome} papel={perfil.papel} />
                   </Suspense>
                 </KeepAlive>
+              )}
+              {activeTab === 'gerador_etiqueta' && (
+                <Suspense fallback={TAB_LOADING}><GeradorEtiqueta /></Suspense>
               )}
             </ErrorBoundary>
           </main>
