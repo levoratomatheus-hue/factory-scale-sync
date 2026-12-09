@@ -162,7 +162,11 @@ export async function imprimirEtiqueta(data: EtiquetaData) {
   doc.setLineWidth(0.4);
   doc.roundedRect(0.5, 0.5, W - 1, H - 1, 1, 1, "S");
 
-  doc.output("dataurlnewwindow");
+  if (win) {
+    win.location.href = doc.output("datauristring");
+  } else {
+    doc.output("dataurlnewwindow");
+  }
 }
 
 /** Carrega uma imagem de `src` e devolve { base64: data-URL, natW, natH }.
@@ -187,6 +191,10 @@ export async function imprimirEtiquetaLiberacao(data: EtiquetaLiberacaoPDFData) 
   const W = 106;
   const H = 65;
   const PAD = 2;
+
+  // Abre a janela ANTES de qualquer await para preservar o gesto do usuário
+  // (browsers bloqueiam window.open chamado após await)
+  const win = window.open("", "_blank");
 
   // ── Carrega logo antes de criar o PDF (evita imagem em branco) ────────────
   // Por enquanto usa sempre logo-zan-collor.png; Pigma será tratada depois.

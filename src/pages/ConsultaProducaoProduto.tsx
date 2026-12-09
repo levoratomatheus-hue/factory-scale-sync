@@ -353,7 +353,7 @@ export function OrdemCard({ ordem }: { ordem: Ordem }) {
                 ? new Date(ordem.data_conclusao).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
                 : new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
               const { imprimirEtiquetaLiberacao } = await import('@/lib/printEtiqueta');
-              imprimirEtiquetaLiberacao({
+              await imprimirEtiquetaLiberacao({
                 produto: ordem.produto,
                 marca: ordem.marca,
                 lote: ordem.lote,
