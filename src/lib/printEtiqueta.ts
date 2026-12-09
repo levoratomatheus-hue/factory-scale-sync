@@ -162,11 +162,7 @@ export async function imprimirEtiqueta(data: EtiquetaData) {
   doc.setLineWidth(0.4);
   doc.roundedRect(0.5, 0.5, W - 1, H - 1, 1, 1, "S");
 
-  if (win) {
-    win.location.href = doc.output("datauristring");
-  } else {
-    doc.output("dataurlnewwindow");
-  }
+  doc.output("dataurlnewwindow");
 }
 
 /** Carrega uma imagem de `src` e devolve { base64: data-URL, natW, natH }.
@@ -192,9 +188,9 @@ export async function imprimirEtiquetaLiberacao(data: EtiquetaLiberacaoPDFData) 
   const H = 65;
   const PAD = 2;
 
-  // Abre a janela ANTES de qualquer await para preservar o gesto do usuário
-  // (browsers bloqueiam window.open chamado após await)
-  const win = window.open("", "_blank");
+  // Abre a janela ANTES de qualquer await — browsers bloqueiam window.open
+  // chamado após um await (perde contexto do gesto do usuário).
+  const win = window.open("about:blank", "_blank");
 
   // ── Carrega logo antes de criar o PDF (evita imagem em branco) ────────────
   // Por enquanto usa sempre logo-zan-collor.png; Pigma será tratada depois.
@@ -300,5 +296,13 @@ export async function imprimirEtiquetaLiberacao(data: EtiquetaLiberacaoPDFData) 
   doc.setLineWidth(0.4);
   doc.roundedRect(0.5, 0.5, W - 1, H - 1, 1, 1, "S");
 
-  doc.output("dataurlnewwindow");
+  // Usa blob URL — data: URLs são bloqueadas pelo Chrome em navegação programática
+  const blob = doc.output("blob");
+  const url = URL.createObjectURL(blob);
+  if (win) {
+    win.location.href = url;
+  } else {
+    window.open(url, "_blank");
+  }
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
