@@ -216,18 +216,19 @@ export async function imprimirEtiquetaLiberacao(data: EtiquetaLiberacaoPDFData) 
   doc.rect(0, 0, W, H, "F");
 
   // ── Faixa superior com logo ───────────────────────────────────────────────
-  const headerH = 19;
+  // Logo: largura total da área útil (W - 2×PAD = 102 mm), altura proporcional,
+  // limitada a 20 mm. headerH ajustado dinamicamente com 2 mm de padding.
+  const logoW = W - 2 * PAD;                              // 102 mm
+  const logoH = logoBase64
+    ? Math.min(logoW * (logoNatH / logoNatW), 20)
+    : 14;                                                  // fallback texto
+  const headerH = logoH + PAD * 2;                        // 2 mm cima + 2 mm baixo
 
-  doc.setFillColor(245, 243, 255);           // fundo roxo ZC
+  doc.setFillColor(245, 243, 255);
   doc.rect(0, 0, W, headerH, "F");
 
   if (logoBase64) {
-    // Altura máxima 12 mm, largura proporcional, centralizado verticalmente
-    const logoH = 12;
-    const logoW = logoH * (logoNatW / logoNatH);
-    const logoX = (W - logoW) / 2;
-    const logoY = (headerH - logoH) / 2;
-    doc.addImage(logoBase64, "PNG", logoX, logoY, logoW, logoH);
+    doc.addImage(logoBase64, "PNG", PAD, PAD, logoW, logoH);
   } else {
     // Fallback: texto caso o arquivo não exista
     doc.setFontSize(20);
@@ -237,9 +238,9 @@ export async function imprimirEtiquetaLiberacao(data: EtiquetaLiberacaoPDFData) 
     const totalTW = doc.getTextWidth(zanPart + colPart);
     const startX  = (W - totalTW) / 2;
     doc.setTextColor(109, 40, 217);
-    doc.text(zanPart, startX, 12);
+    doc.text(zanPart, startX, headerH / 2 + 3);
     doc.setTextColor(29, 78, 216);
-    doc.text(colPart, startX + doc.getTextWidth(zanPart), 12);
+    doc.text(colPart, startX + doc.getTextWidth(zanPart), headerH / 2 + 3);
   }
 
   doc.setDrawColor(124, 58, 237);
@@ -251,12 +252,12 @@ export async function imprimirEtiquetaLiberacao(data: EtiquetaLiberacaoPDFData) 
   doc.setFont("Anton", "normal");
   doc.setTextColor(15, 15, 15);
   const prodLines = doc.splitTextToSize(data.produto, W - PAD * 2) as string[];
-  const prodY = headerH + 8;
+  const prodY = headerH + 6;
   doc.text(prodLines, W / 2, prodY, { align: "center" });
   const prodBottom = prodY + (prodLines.length - 1) * 5.5;
 
   // ── Separador ────────────────────────────────────────────────────────────
-  const sepY = prodBottom + 3;
+  const sepY = prodBottom + 2;
   doc.setDrawColor(200, 200, 200);
   doc.setLineWidth(0.3);
   doc.line(PAD, sepY, W - PAD, sepY);
@@ -266,10 +267,10 @@ export async function imprimirEtiquetaLiberacao(data: EtiquetaLiberacaoPDFData) 
   const leftX  = PAD + (colMid - PAD) / 2;
   const rightX = colMid + (W - PAD - colMid) / 2;
 
-  const rowTopLabelY = sepY + 5;
-  const rowTopValueY = rowTopLabelY + 7;
-  const rowBotLabelY = rowTopValueY + 10;
-  const rowBotValueY = rowBotLabelY + 7;
+  const rowTopLabelY = sepY + 4;
+  const rowTopValueY = rowTopLabelY + 6;
+  const rowBotLabelY = rowTopValueY + 8;
+  const rowBotValueY = rowBotLabelY + 6;
 
   const drawCell = (label: string, value: string, cx: number, labelY: number, valueY: number) => {
     doc.setFontSize(10);
