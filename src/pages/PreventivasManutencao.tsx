@@ -34,6 +34,7 @@ import { CSS } from "@dnd-kit/utilities";
 
 type PreventivaTipo = {
   id: string; nome: string; ordem: number; ativo: boolean;
+  intervalo_valor: number | null; intervalo_unidade: "dias" | "semanas" | "meses" | null;
 };
 
 type PreventivaItem = {
@@ -47,6 +48,7 @@ type Equipamento = {
   setor: string | null; status: string | null; tem_preventiva: boolean;
   tipo_id: string | null; tensao_v: number | null; corrente_nominal_a: number | null;
   observacoes: string | null;
+  checklist_ultima: string | null; checklist_proxima: string | null;
 };
 
 type Preventiva = {
@@ -189,11 +191,18 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
   const [saving, setSaving] = useState(false);
 
   /* state: UI */
-  const [abaAtiva, setAbaAtiva] = useState<string>("");
+  const [abaAtiva, setAbaAtiva] = useState<string>(() => {
+    try { return localStorage.getItem("prev_tipo") ?? ""; } catch { return ""; }
+  });
   const [expandido, setExpandido] = useState<Record<string, boolean>>({});
   const [mostrarInativos, setMostrarInativos] = useState(false);
   const [mostrarItensInativos, setMostrarItensInativos] = useState(false);
-  const [checklistAberto, setChecklistAberto] = useState(true);
+  const [checklistsAbertos, setChecklistsAbertos] = useState<Record<string, boolean>>({});
+  const [periEditando, setPeriEditando] = useState<string | null>(null);
+  const [formPeri, setFormPeri] = useState<{ valor: string; unidade: "dias" | "semanas" | "meses" }>({ valor: "", unidade: "meses" });
+  const [dialogChecklist, setDialogChecklist] = useState<{ equip: Equipamento; modoAlterar: boolean } | null>(null);
+  const [formChecklist, setFormChecklist] = useState({ proxima: "", ultima: "" });
+  const [savingChecklist, setSavingChecklist] = useState(false);
 
   /* state: dialogs */
   const [dialogManut, setDialogManut] = useState(false);
@@ -224,8 +233,8 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
   const fetchData = useCallback(async () => {
     setLoading(true);
     const [tRes, eRes, iRes, pRes] = await Promise.all([
-      supabase.from("preventiva_tipos").select("id,nome,ordem,ativo").order("ordem"),
-      supabase.from("equipamentos").select("id,nome,tag,linha,setor,status,tem_preventiva,tipo_id,tensao_v,corrente_nominal_a,observacoes").order("nome"),
+      supabase.from("preventiva_tipos").select("id,nome,ordem,ativo,intervalo_valor,intervalo_unidade").order("ordem"),
+      supabase.from("equipamentos").select("id,nome,tag,linha,setor,status,tem_preventiva,tipo_id,tensao_v,corrente_nominal_a,observacoes,checklist_ultima,checklist_proxima").order("nome"),
       supabase.from("preventiva_itens").select("id,tipo_id,ordem,descricao,categoria,medicao_trifasica,ativo").order("ordem"),
       (supabase as any).from("manutencoes_preventivas").select("*").eq("ativo", true).order("proxima_execucao", { ascending: true }),
     ]);
@@ -238,11 +247,21 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
+  /* persist selected tipo */
+  useEffect(() => {
+    try { localStorage.setItem("prev_tipo", abaAtiva); } catch {}
+  }, [abaAtiva]);
+
   /* set default tab */
   const tiposAtivos = useMemo(() => tipos.filter((t) => t.ativo), [tipos]);
   useEffect(() => {
-    if (!abaAtiva && tiposAtivos.length > 0) setAbaAtiva(tiposAtivos[0].id);
-    else if (!abaAtiva && tiposAtivos.length === 0) setAbaAtiva("sem_tipo");
+    if (!abaAtiva) {
+      if (tiposAtivos.length > 0) setAbaAtiva(tiposAtivos[0].id);
+      else setAbaAtiva("sem_tipo");
+    } else if (abaAtiva !== "sem_tipo" && !tiposAtivos.find((t) => t.id === abaAtiva)) {
+      if (tiposAtivos.length > 0) setAbaAtiva(tiposAtivos[0].id);
+      else setAbaAtiva("sem_tipo");
+    }
   }, [tiposAtivos, abaAtiva]);
 
   /* ─── Derived data ─────────────────────────────────────────────── */
@@ -266,6 +285,18 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
     });
     return map;
   }, [tiposAtivos, equipamentos]);
+
+  const vencidasPorTipo = useMemo(() => {
+    const map: Record<string, boolean> = {};
+    tiposAtivos.forEach((t) => {
+      const equipsTipo = equipamentos.filter((e) => e.tipo_id === t.id && e.status === "ativo");
+      const prevTipo = equipsTipo.flatMap((e) => planosPorEquip[e.id] ?? []);
+      const vencidasPlanos = resumoStatus(prevTipo).vencidas > 0;
+      const vencidasChecklist = equipsTipo.some((e) => e.checklist_proxima && statusInfo(e.checklist_proxima).tipo === "vencida");
+      map[t.id] = vencidasPlanos || vencidasChecklist;
+    });
+    return map;
+  }, [tiposAtivos, equipamentos, planosPorEquip]);
 
   const equipSemTipo = useMemo(
     () => equipamentos.filter((e) => e.tem_preventiva && !e.tipo_id),
@@ -325,6 +356,32 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
     toast({ title: "Tipo desativado" });
     setConfirmDesativarTipo(null);
     if (abaAtiva === confirmDesativarTipo.id) setAbaAtiva(tiposAtivos.filter((t) => t.id !== confirmDesativarTipo.id)[0]?.id ?? "sem_tipo");
+    fetchData();
+  }
+
+  async function salvarPeriodicidade(tipoId: string) {
+    const valor = parseInt(formPeri.valor);
+    if (!valor || valor <= 0) { toast({ title: "Informe um intervalo valido", variant: "destructive" }); return; }
+    setSaving(true);
+    const { error } = await supabase.from("preventiva_tipos").update({ intervalo_valor: valor, intervalo_unidade: formPeri.unidade } as any).eq("id", tipoId);
+    setSaving(false);
+    if (error) { toast({ title: "Erro ao salvar periodicidade", description: error.message, variant: "destructive" }); return; }
+    toast({ title: "Periodicidade salva" });
+    setPeriEditando(null);
+    fetchData();
+  }
+
+  async function salvarChecklist() {
+    if (!dialogChecklist) return;
+    if (!formChecklist.proxima) { toast({ title: "Informe a proxima data", variant: "destructive" }); return; }
+    setSavingChecklist(true);
+    const payload: any = { checklist_proxima: formChecklist.proxima };
+    if (!dialogChecklist.modoAlterar && formChecklist.ultima) payload.checklist_ultima = formChecklist.ultima;
+    const { error } = await supabase.from("equipamentos").update(payload).eq("id", dialogChecklist.equip.id);
+    setSavingChecklist(false);
+    if (error) { toast({ title: "Erro ao salvar", description: error.message, variant: "destructive" }); return; }
+    toast({ title: dialogChecklist.modoAlterar ? "Data atualizada" : "Proxima preventiva definida" });
+    setDialogChecklist(null);
     fetchData();
   }
 
@@ -594,13 +651,22 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
     const planosEquip = planosPorEquip[equip.id] ?? [];
     const aberto = expandido[equip.id] ?? false;
     const resumo = resumoStatus(planosEquip);
-    const accent = resumo.vencidas > 0 ? "border-l-red-500" : resumo.avencer > 0 ? "border-l-amber-500" : planosEquip.length ? "border-l-emerald-500" : "border-l-transparent";
+
+    // Checklist preventiva status
+    const tipoAtual = tipoId ? (tipos.find((t) => t.id === tipoId) ?? null) : null;
+    const checklistSt = equip.checklist_proxima ? statusInfo(equip.checklist_proxima) : null;
+
+    // Accent: pior status entre planos + checklist
+    const hasVencida = resumo.vencidas > 0 || checklistSt?.tipo === "vencida";
+    const hasAvencer = resumo.avencer > 0 || checklistSt?.tipo === "avencer";
+    const hasAnyPlan = planosEquip.length > 0 || !!equip.checklist_proxima;
+    const accent = hasVencida ? "border-l-red-500" : hasAvencer ? "border-l-amber-500" : hasAnyPlan ? "border-l-emerald-500" : "border-l-transparent";
+
     const metaParts = [equip.tag, equip.linha ? `Linha ${equip.linha}` : null];
     if (equip.tensao_v != null) metaParts.push(`${equip.tensao_v}V`);
     if (equip.corrente_nominal_a != null) metaParts.push(`${equip.corrente_nominal_a}A`);
     const meta = metaParts.filter(Boolean).join(" \u00b7 ");
 
-    // Checklist items for this equipment's type
     const checkItens = tipoId ? (itensPorTipo[tipoId] ?? []).filter((i) => i.ativo) : [];
 
     return (
@@ -614,10 +680,15 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
               {meta && <div className="text-[11px] text-muted-foreground truncate">{meta}</div>}
             </div>
           </button>
-          <div className="flex items-center gap-2 shrink-0">
-            {resumo.vencidas > 0 && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">{resumo.vencidas} vencida{resumo.vencidas > 1 ? "s" : ""}</span>}
+          <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+            {/* Badges de planos */}
+            {resumo.vencidas > 0 && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">{resumo.vencidas} plan. venc.</span>}
             {resumo.avencer > 0 && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">{resumo.avencer} a vencer</span>}
-            {planosEquip.length > 0 && resumo.vencidas === 0 && resumo.avencer === 0 && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">Em dia</span>}
+            {/* Badge da preventiva */}
+            {checklistSt?.tipo === "vencida" && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">Prev. vencida</span>}
+            {checklistSt?.tipo === "avencer" && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">Prev. a vencer</span>}
+            {/* Em dia: apenas se tudo ok e há algo a rastrear */}
+            {!hasVencida && !hasAvencer && hasAnyPlan && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">Em dia</span>}
             <span className="text-[11px] text-muted-foreground tabular-nums">{planosEquip.length}</span>
             {equip.status === "inativo" && <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400">Inativo</span>}
             {showClassificar && (
@@ -639,46 +710,92 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
 
         {/* Expanded content */}
         {aberto && (
-          <div className="border-t border-border/60">
-            {/* Planos de manutencao */}
-            {planosEquip.length === 0 ? (
-              <div className="px-3.5 py-2.5 text-xs text-muted-foreground">Nenhuma manutencao ainda.</div>
-            ) : planosEquip.map((p) => {
-              const st = statusInfo(p.proxima_execucao);
-              const meta2 = [`a cada ${p.intervalo_valor} ${p.intervalo_unidade}`, `ultima ${fmt(p.ultima_execucao)}`, p.responsavel].filter(Boolean).join(" \u00b7 ");
-              return (
-                <div key={p.id} className="group flex items-center justify-between gap-3 px-3.5 py-2 border-t border-border/40 first:border-t-0 hover:bg-muted/40">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className={`h-2 w-2 rounded-full shrink-0 ${st.dot}`} />
-                    <div className="min-w-0">
-                      <div className="text-sm font-medium leading-tight truncate">{p.nome}</div>
-                      <div className="text-[11px] text-muted-foreground truncate">{meta2}</div>
-                      {p.tarefas && <div className="text-[11px] text-muted-foreground/70 mt-0.5 whitespace-pre-line">{p.tarefas}</div>}
+          <div className="border-t border-border/60 divide-y divide-border/40">
+
+            {/* ── Preventiva do checklist ── */}
+            {tipoId !== null && (
+              <div className="px-3.5 py-2.5">
+                <div className="text-[11px] font-semibold text-muted-foreground mb-1.5">Preventiva</div>
+                {tipoAtual && !tipoAtual.intervalo_valor ? (
+                  <div className="text-xs text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" /> Defina a periodicidade do tipo primeiro.
+                  </div>
+                ) : equip.checklist_proxima ? (
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className={`h-2 w-2 rounded-full shrink-0 ${checklistSt!.dot}`} />
+                      <div>
+                        <div className={`text-xs font-semibold ${checklistSt!.text}`}>{checklistSt!.label}</div>
+                        {equip.checklist_ultima && <div className="text-[11px] text-muted-foreground">Ultima: {fmt(equip.checklist_ultima)}</div>}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="text-xs font-medium tabular-nums">{fmt(equip.checklist_proxima)}</div>
+                      <button
+                        onClick={() => { setDialogChecklist({ equip, modoAlterar: true }); setFormChecklist({ proxima: equip.checklist_proxima ?? "", ultima: equip.checklist_ultima ?? "" }); }}
+                        className="text-[11px] text-muted-foreground hover:text-primary underline"
+                      >
+                        Alterar
+                      </button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-3 shrink-0">
-                    <div className="text-right leading-tight">
-                      <div className={`text-xs font-semibold ${st.text}`}>{st.label}</div>
-                      <div className="text-[11px] text-muted-foreground">{fmt(p.proxima_execucao)}</div>
-                    </div>
-                    <div className="flex gap-0.5 opacity-60 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-                      <button onClick={() => abrirEditarManut(p)} className="p-1.5 rounded-md hover:bg-muted text-muted-foreground"><Pencil className="h-3.5 w-3.5" /></button>
-                      <button onClick={() => setExcluirManut(p)} className="p-1.5 rounded-md hover:bg-muted text-destructive"><Trash2 className="h-3.5 w-3.5" /></button>
-                    </div>
-                  </div>
+                ) : (
+                  <button
+                    onClick={() => { setDialogChecklist({ equip, modoAlterar: false }); setFormChecklist({ proxima: "", ultima: "" }); }}
+                    className="text-xs font-medium text-primary hover:underline flex items-center gap-1"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Definir proxima preventiva
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* ── Outros planos ── */}
+            <div>
+              {planosEquip.length > 0 && (
+                <div className="px-3.5 pt-2 pb-0.5">
+                  <div className="text-[11px] font-semibold text-muted-foreground">Outros planos</div>
                 </div>
-              );
-            })}
-            <div className="px-3.5 py-2 border-t border-border/40">
-              <button onClick={() => abrirNovaManutencao(equip.id)} className="w-full text-xs font-medium text-muted-foreground hover:text-primary border border-dashed border-border rounded-md py-1.5 transition-colors flex items-center justify-center gap-1">
-                <Plus className="h-3.5 w-3.5" /> Adicionar manutencao
-              </button>
+              )}
+              {planosEquip.length === 0 ? (
+                <div className="px-3.5 py-2.5 text-xs text-muted-foreground">Nenhum plano de manutencao ainda.</div>
+              ) : planosEquip.map((p) => {
+                const st = statusInfo(p.proxima_execucao);
+                const meta2 = [`a cada ${p.intervalo_valor} ${p.intervalo_unidade}`, `ultima ${fmt(p.ultima_execucao)}`, p.responsavel].filter(Boolean).join(" \u00b7 ");
+                return (
+                  <div key={p.id} className="group flex items-center justify-between gap-3 px-3.5 py-2 border-t border-border/40 hover:bg-muted/40">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className={`h-2 w-2 rounded-full shrink-0 ${st.dot}`} />
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium leading-tight truncate">{p.nome}</div>
+                        <div className="text-[11px] text-muted-foreground truncate">{meta2}</div>
+                        {p.tarefas && <div className="text-[11px] text-muted-foreground/70 mt-0.5 whitespace-pre-line">{p.tarefas}</div>}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <div className="text-right leading-tight">
+                        <div className={`text-xs font-semibold ${st.text}`}>{st.label}</div>
+                        <div className="text-[11px] text-muted-foreground">{fmt(p.proxima_execucao)}</div>
+                      </div>
+                      <div className="flex gap-0.5 opacity-60 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                        <button onClick={() => abrirEditarManut(p)} className="p-1.5 rounded-md hover:bg-muted text-muted-foreground"><Pencil className="h-3.5 w-3.5" /></button>
+                        <button onClick={() => setExcluirManut(p)} className="p-1.5 rounded-md hover:bg-muted text-destructive"><Trash2 className="h-3.5 w-3.5" /></button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+              <div className="px-3.5 py-2 border-t border-border/40">
+                <button onClick={() => abrirNovaManutencao(equip.id)} className="w-full text-xs font-medium text-muted-foreground hover:text-primary border border-dashed border-border rounded-md py-1.5 transition-colors flex items-center justify-center gap-1">
+                  <Plus className="h-3.5 w-3.5" /> Adicionar manutencao
+                </button>
+              </div>
             </div>
 
             {/* Checklist herdado (read-only) */}
             {checkItens.length > 0 && (
-              <div className="px-3.5 py-2 border-t border-border/40 bg-muted/20">
-                <div className="text-[11px] font-semibold text-muted-foreground mb-1">Checklist do tipo</div>
+              <div className="px-3.5 py-2 bg-muted/20">
+                <div className="text-[11px] font-semibold text-muted-foreground mb-1">Lista da preventiva</div>
                 {checkItens.map((ci) => {
                   const catInfo = CATEGORIA_INFO[ci.categoria] ?? { label: ci.categoria, color: "bg-gray-100 text-gray-700" };
                   return (
@@ -699,7 +816,9 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
 
   function renderTipoTab(tipo: PreventivaTipo) {
     const equipsTipo = equipamentos.filter((e) => e.tipo_id === tipo.id && (mostrarInativos || e.status === "ativo"));
-    const tipoItensLocal = (itensPorTipo[tipo.id] ?? []).filter((i) => mostrarItensInativos || i.ativo);
+    const todosTipoItens = itensPorTipo[tipo.id] ?? [];
+    const tipoItensLocal = todosTipoItens.filter((i) => mostrarItensInativos || i.ativo);
+    const checklistAberto = checklistsAbertos[tipo.id] !== false; // padrão: aberto
 
     return (
       <div className="space-y-4">
@@ -727,26 +846,73 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
           <Plus className="h-4 w-4 mr-1" /> Adicionar equipamento
         </Button>
 
-        {/* Checklist do tipo (recolhivel) */}
-        <Collapsible open={checklistAberto} onOpenChange={setChecklistAberto}>
+        {/* Checklist do tipo (recolhivel, estado por tipo) */}
+        <Collapsible
+          open={checklistAberto}
+          onOpenChange={(open) => setChecklistsAbertos((s) => ({ ...s, [tipo.id]: open }))}
+        >
           <div className="border rounded-lg bg-card overflow-hidden">
             <CollapsibleTrigger asChild>
               <button className="flex items-center justify-between w-full px-4 py-3 hover:bg-muted/40 transition-colors">
                 <div className="flex items-center gap-2">
                   {checklistAberto ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
-                  <span className="font-semibold text-sm">Checklist do tipo</span>
-                  <span className="text-[11px] text-muted-foreground">{tipoItensLocal.length} ite{tipoItensLocal.length !== 1 ? "ns" : "m"}</span>
+                  <span className="font-semibold text-sm">Lista da preventiva</span>
+                  <span className="text-[11px] text-muted-foreground">
+                    {todosTipoItens.filter((i) => i.ativo).length} ite{todosTipoItens.filter((i) => i.ativo).length !== 1 ? "ns" : "m"}
+                  </span>
                 </div>
               </button>
             </CollapsibleTrigger>
             <CollapsibleContent>
               <div className="border-t">
+                {/* Aviso */}
                 <div className="px-4 py-2 bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 text-xs flex items-center gap-1.5">
                   <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                  Este checklist vale para todos os equipamentos deste tipo.
+                  Vale para todos os equipamentos deste tipo.
                 </div>
 
-                {isGestor && (
+                {/* Periodicidade do checklist */}
+                <div className="px-4 py-2.5 border-t border-border/40">
+                  {periEditando === tipo.id ? (
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Input
+                        type="number" min="1"
+                        value={formPeri.valor}
+                        onChange={(e) => setFormPeri((f) => ({ ...f, valor: e.target.value }))}
+                        className="h-7 w-20 text-sm"
+                        placeholder="Ex.: 12"
+                        autoFocus
+                      />
+                      <Select value={formPeri.unidade} onValueChange={(v) => setFormPeri((f) => ({ ...f, unidade: v as any }))}>
+                        <SelectTrigger className="h-7 w-28 text-sm"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          {UNIDADES.map((u) => <SelectItem key={u.v} value={u.v}>{u.label}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                      <button onClick={() => salvarPeriodicidade(tipo.id)} disabled={saving} className="text-xs font-semibold text-primary hover:underline disabled:opacity-50">Salvar</button>
+                      <button onClick={() => setPeriEditando(null)} className="text-xs text-muted-foreground hover:text-foreground">Cancelar</button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-muted-foreground">
+                        {tipo.intervalo_valor
+                          ? `Preventiva a cada ${tipo.intervalo_valor} ${tipo.intervalo_unidade}`
+                          : "Periodicidade nao definida"}
+                      </span>
+                      {isGestor && (
+                        <button
+                          onClick={() => { setPeriEditando(tipo.id); setFormPeri({ valor: tipo.intervalo_valor ? String(tipo.intervalo_valor) : "", unidade: tipo.intervalo_unidade ?? "meses" }); }}
+                          className="p-1 rounded hover:bg-muted text-muted-foreground"
+                        >
+                          <Pencil className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Toggle inativos — gestor */}
+                {isGestor && todosTipoItens.some((i) => !i.ativo) && (
                   <div className="px-4 py-2 flex items-center gap-2 border-b border-border/40">
                     <button onClick={() => setMostrarItensInativos(!mostrarItensInativos)} className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors">
                       {mostrarItensInativos ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
@@ -755,38 +921,49 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
                   </div>
                 )}
 
-                {tipoItensLocal.length === 0 ? (
-                  <div className="px-4 py-6 text-center text-sm text-muted-foreground">Nenhum item no checklist.</div>
-                ) : isGestor ? (
-                  <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-                    <SortableContext items={tipoItensLocal.map((i) => i.id)} strategy={verticalListSortingStrategy}>
-                      {tipoItensLocal.map((item) => (
-                        <SortableItemRow
-                          key={item.id}
-                          item={item}
-                          isGestor={isGestor}
-                          onEdit={abrirEditarItem}
-                          onDeactivate={desativarItem}
-                        />
-                      ))}
-                    </SortableContext>
-                  </DndContext>
+                {/* Lista — gestor: arrastar + editar + desativar / operador: somente leitura */}
+                {isGestor ? (
+                  tipoItensLocal.length === 0 ? (
+                    <div className="px-4 py-6 text-center text-sm text-muted-foreground">Nenhum item ainda.</div>
+                  ) : (
+                    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+                      <SortableContext items={tipoItensLocal.map((i) => i.id)} strategy={verticalListSortingStrategy}>
+                        {tipoItensLocal.map((item) => (
+                          <SortableItemRow
+                            key={item.id}
+                            item={item}
+                            isGestor={isGestor}
+                            onEdit={abrirEditarItem}
+                            onDeactivate={desativarItem}
+                          />
+                        ))}
+                      </SortableContext>
+                    </DndContext>
+                  )
                 ) : (
-                  tipoItensLocal.map((item) => {
-                    const catInfo = CATEGORIA_INFO[item.categoria] ?? { label: item.categoria, color: "bg-gray-100 text-gray-700" };
-                    return (
-                      <div key={item.id} className="flex items-center gap-2 px-3 py-2 border-b border-border/40 last:border-0">
-                        <span className="text-sm">{item.descricao}</span>
-                        <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${catInfo.color}`}>{catInfo.label}</span>
-                        {item.medicao_trifasica && <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300">R/S/T</span>}
-                      </div>
-                    );
-                  })
+                  tipoItensLocal.length === 0 ? (
+                    <div className="px-4 py-6 text-center text-sm text-muted-foreground">Nenhum item na lista.</div>
+                  ) : (
+                    tipoItensLocal.map((item) => {
+                      const catInfo = CATEGORIA_INFO[item.categoria] ?? { label: item.categoria, color: "bg-gray-100 text-gray-700" };
+                      return (
+                        <div key={item.id} className="flex items-center gap-2 px-3 py-2 border-b border-border/40 last:border-0">
+                          <span className="text-sm">{item.descricao}</span>
+                          <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${catInfo.color}`}>{catInfo.label}</span>
+                          {item.medicao_trifasica && <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300">R/S/T</span>}
+                        </div>
+                      );
+                    })
+                  )
                 )}
 
+                {/* Botão adicionar — gestor */}
                 {isGestor && (
                   <div className="px-3 py-2 border-t border-border/40">
-                    <button onClick={abrirNovoItem} className="w-full text-xs font-medium text-muted-foreground hover:text-primary border border-dashed border-border rounded-md py-1.5 transition-colors flex items-center justify-center gap-1">
+                    <button
+                      onClick={abrirNovoItem}
+                      className="w-full text-xs font-medium text-muted-foreground hover:text-primary border border-dashed border-border rounded-md py-1.5 transition-colors flex items-center justify-center gap-1"
+                    >
                       <Plus className="h-3.5 w-3.5" /> Adicionar item
                     </button>
                   </div>
@@ -804,7 +981,7 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
       <div className="space-y-4">
         <div className="px-4 py-3 bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 text-sm rounded-lg flex items-center gap-2">
           <AlertTriangle className="h-4 w-4 shrink-0" />
-          Estes equipamentos nao tem tipo definido. Classifique-os para organizar o checklist.
+          Estes equipamentos nao tem tipo definido. Classifique-os para programar a preventiva.
         </div>
 
         {equipSemTipo.length === 0 ? (
@@ -838,41 +1015,49 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
         </div>
       </div>
 
-      {/* Abas */}
-      <div className="flex items-center gap-1 overflow-x-auto pb-1 border-b">
-        {tiposAtivos.map((tipo) => (
-          <div key={tipo.id} className="flex items-center shrink-0">
-            <button
-              onClick={() => setAbaAtiva(tipo.id)}
-              className={`px-3 py-2 text-sm font-medium rounded-t-md transition-colors whitespace-nowrap ${abaAtiva === tipo.id ? "bg-background border border-b-transparent border-border text-foreground -mb-px" : "text-muted-foreground hover:text-foreground"}`}
-            >
-              {tipo.nome}
-              <span className="ml-1.5 text-[10px] font-bold text-muted-foreground">{contadorPorTipo[tipo.id] ?? 0}</span>
-            </button>
-            {isGestor && (
+      {/* Seletor de tipo */}
+      <div className="flex items-center gap-2">
+        <Select value={abaAtiva || undefined} onValueChange={setAbaAtiva}>
+          <SelectTrigger className="flex-1">
+            <SelectValue placeholder="Tipo de equipamento" />
+          </SelectTrigger>
+          <SelectContent>
+            {tiposAtivos.map((tipo) => (
+              <SelectItem key={tipo.id} value={tipo.id}>
+                <span className="flex items-center gap-1.5">
+                  {vencidasPorTipo[tipo.id] && <span className="inline-block h-2 w-2 rounded-full bg-red-500 shrink-0" />}
+                  {tipo.nome} ({contadorPorTipo[tipo.id] ?? 0})
+                </span>
+              </SelectItem>
+            ))}
+            <SelectItem value="sem_tipo">Sem tipo ({equipSemTipo.length})</SelectItem>
+          </SelectContent>
+        </Select>
+        {isGestor && (
+          <>
+            <Button variant="outline" size="sm" className="shrink-0 h-9" onClick={abrirNovoTipo}>
+              <Plus className="h-4 w-4 mr-1" /> Novo tipo
+            </Button>
+            {abaAtiva && abaAtiva !== "sem_tipo" && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <button className="p-0.5 rounded hover:bg-muted text-muted-foreground -ml-1"><MoreVertical className="h-3.5 w-3.5" /></button>
+                  <Button variant="outline" size="sm" className="shrink-0 h-9 w-9 p-0">
+                    <MoreVertical className="h-4 w-4" />
+                  </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="start">
-                  <DropdownMenuItem onClick={() => abrirRenomearTipo(tipo)}>Renomear</DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setConfirmDesativarTipo(tipo)} className="text-destructive">Desativar</DropdownMenuItem>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onClick={() => {
+                    const tipo = tiposAtivos.find((t) => t.id === abaAtiva);
+                    if (tipo) abrirRenomearTipo(tipo);
+                  }}>Renomear</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => {
+                    const tipo = tiposAtivos.find((t) => t.id === abaAtiva);
+                    if (tipo) setConfirmDesativarTipo(tipo);
+                  }} className="text-destructive">Desativar</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
-          </div>
-        ))}
-        <button
-          onClick={() => setAbaAtiva("sem_tipo")}
-          className={`px-3 py-2 text-sm font-medium rounded-t-md transition-colors whitespace-nowrap shrink-0 ${abaAtiva === "sem_tipo" ? "bg-background border border-b-transparent border-border text-foreground -mb-px" : "text-muted-foreground hover:text-foreground"}`}
-        >
-          Sem tipo
-          <span className="ml-1.5 text-[10px] font-bold text-muted-foreground">{equipSemTipo.length}</span>
-        </button>
-        {isGestor && (
-          <Button variant="ghost" size="sm" className="shrink-0 ml-1 h-8 text-xs" onClick={abrirNovoTipo}>
-            <Plus className="h-3.5 w-3.5 mr-1" /> Novo tipo
-          </Button>
+          </>
         )}
       </div>
 
@@ -1051,7 +1236,7 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
               <Input value={formManut.responsavel} onChange={(e) => setFormManut((f) => ({ ...f, responsavel: e.target.value }))} placeholder="Opcional" />
             </div>
             <div className="space-y-1.5">
-              <label className="text-sm font-medium">Tarefas / checklist</label>
+              <label className="text-sm font-medium">Tarefas</label>
               <Textarea value={formManut.tarefas} onChange={(e) => setFormManut((f) => ({ ...f, tarefas: e.target.value }))} placeholder="Uma tarefa por linha (opcional)" rows={3} />
             </div>
           </div>
@@ -1080,7 +1265,7 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
       <Dialog open={dialogItem} onOpenChange={(o) => { if (!o) { setDialogItem(false); setEditandoItem(null); } }}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>{editandoItem ? "Editar item" : "Novo item do checklist"}</DialogTitle>
+            <DialogTitle>{editandoItem ? "Editar item" : "Novo item da lista"}</DialogTitle>
             <DialogDescription>Este item sera aplicado a todos os equipamentos deste tipo.</DialogDescription>
           </DialogHeader>
           <div className="space-y-3 py-1">
@@ -1109,6 +1294,56 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogItem(false)} disabled={saving}>Cancelar</Button>
             <Button onClick={salvarItem} disabled={saving}>{saving && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Salvar</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog preventiva do checklist */}
+      <Dialog open={!!dialogChecklist} onOpenChange={(o) => { if (!o) setDialogChecklist(null); }}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{dialogChecklist?.modoAlterar ? "Alterar proxima preventiva" : "Definir proxima preventiva"}</DialogTitle>
+            <DialogDescription>{dialogChecklist?.equip.nome}</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-1">
+            {!dialogChecklist?.modoAlterar && (
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">Ultima execucao</label>
+                <Input
+                  type="date"
+                  value={formChecklist.ultima}
+                  onChange={(e) => {
+                    const ultima = e.target.value;
+                    const tipoEquip = dialogChecklist ? tipos.find((t) => t.id === dialogChecklist.equip.tipo_id) ?? null : null;
+                    const proxSugerida = ultima && tipoEquip?.intervalo_valor && tipoEquip.intervalo_unidade
+                      ? calcProxima(ultima, tipoEquip.intervalo_valor, tipoEquip.intervalo_unidade)
+                      : "";
+                    setFormChecklist((f) => ({ ultima, proxima: proxSugerida || f.proxima }));
+                  }}
+                />
+              </div>
+            )}
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium">Proxima preventiva *</label>
+              <Input
+                type="date"
+                value={formChecklist.proxima}
+                onChange={(e) => setFormChecklist((f) => ({ ...f, proxima: e.target.value }))}
+                autoFocus={dialogChecklist?.modoAlterar}
+              />
+              {!dialogChecklist?.modoAlterar && formChecklist.ultima && (() => {
+                const tipoEquip = dialogChecklist ? tipos.find((t) => t.id === dialogChecklist.equip.tipo_id) ?? null : null;
+                return tipoEquip?.intervalo_valor ? (
+                  <p className="text-[11px] text-muted-foreground">Sugerida pela periodicidade do tipo.</p>
+                ) : null;
+              })()}
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDialogChecklist(null)} disabled={savingChecklist}>Cancelar</Button>
+            <Button onClick={salvarChecklist} disabled={savingChecklist || !formChecklist.proxima}>
+              {savingChecklist && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Salvar
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
