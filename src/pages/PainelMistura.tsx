@@ -5,7 +5,7 @@ import { formatKg, sortOrdens, formatDataHora, LINHAS_COM_SEPARACAO, QTD_MINIMA_
 import { MarcaBadge } from "@/components/MarcaBadge";
 import { useFormula } from "@/hooks/useFormula";
 import { StatusBadge } from "@/components/StatusBadge";
-import { CheckCircle2, Loader2, FlaskConical, Layers, Play, Printer, Droplet, Pencil, Truck, Undo2, ChevronDown } from "lucide-react";
+import { CheckCircle2, Loader2, FlaskConical, Layers, Play, Printer, Droplet, Pencil, Truck, Undo2, ChevronDown, Eye, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -193,6 +193,127 @@ const SepararDialog = memo(function SepararDialog({
   );
 });
 
+const VerMisturaDialog = memo(function VerMisturaDialog({
+  ordem,
+  filaIdx,
+  filaTotal,
+  oleoRec,
+  onFechar,
+  onAnterior,
+  onProxima,
+}: {
+  ordem: any | null;
+  filaIdx: number;
+  filaTotal: number;
+  oleoRec: { oleo_litros: number; base_kg: number } | null;
+  onFechar: () => void;
+  onAnterior: () => void;
+  onProxima: () => void;
+}) {
+  const nBateladas = useMemo(() => {
+    if (!ordem?.tamanho_batelada || ordem.tamanho_batelada <= 0) return null;
+    return ordem.quantidade / ordem.tamanho_batelada;
+  }, [ordem?.quantidade, ordem?.tamanho_batelada]);
+
+  const fmtBat = (n: number) =>
+    Number.isInteger(n) ? String(n) : n.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+  const obsItems = useMemo(() => parseObsItems(ordem?.obs ?? null), [ordem?.obs]);
+
+  const linhas = useMemo(() => {
+    if (!ordem?.obs) return [] as { qty: number | null; mp: string }[];
+    if (obsItems) return obsItems as { qty: number | null; mp: string }[];
+    return [{ qty: null, mp: ordem.obs as string }];
+  }, [ordem?.obs, obsItems]);
+
+  return (
+    <Dialog open={!!ordem} onOpenChange={(open) => { if (!open) onFechar(); }}>
+      <DialogContent className="max-w-lg max-h-[85vh] flex flex-col">
+        <DialogHeader>
+          <DialogTitle>{ordem?.produto}</DialogTitle>
+          <DialogDescription asChild>
+            <div className="text-left space-y-0.5 text-sm text-muted-foreground">
+              <div>Lote {ordem?.lote} · Linha {ordem?.linha}</div>
+              {nBateladas !== null && (
+                <div className="font-medium text-foreground">
+                  {fmtBat(nBateladas)} batelada{nBateladas !== 1 ? "s" : ""} de {formatKg(ordem.tamanho_batelada)} kg
+                  {" = "}{formatKg(ordem.quantidade)} kg
+                </div>
+              )}
+            </div>
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="rounded-md border border-blue-200 bg-blue-50 dark:bg-blue-950/30 dark:border-blue-800 px-3 py-2 text-sm text-blue-800 dark:text-blue-300">
+          👁 Visualização — OP ainda não iniciada · {filaIdx + 1}ª na fila
+        </div>
+
+        <div className="flex-1 overflow-y-auto pr-1 space-y-3">
+          {linhas.length > 0 && (
+            <div className="flex overflow-hidden rounded-lg border border-border">
+              <div className="w-1 shrink-0 bg-amber-400 dark:bg-amber-500 rounded-l-lg" />
+              <div className="flex-1 px-3 py-2 space-y-1.5">
+                <p className="flex items-center gap-1 text-[11px] font-medium tracking-widest uppercase text-amber-600 dark:text-amber-400">
+                  <FlaskConical className="h-3 w-3 shrink-0" />
+                  Adições para Mistura
+                </p>
+                {obsItems ? (
+                  <ul className="space-y-0.5">
+                    {linhas.map((item, idx) => (
+                      <li key={idx} className="flex items-baseline gap-2 text-sm">
+                        {item.qty !== null && (
+                          <span className="font-medium text-amber-500 dark:text-amber-400">{item.qty}×</span>
+                        )}
+                        <span className="text-foreground">{item.mp}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-foreground whitespace-pre-wrap">{ordem?.obs}</p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {(ordem?.orientacoes || oleoRec) && (
+            <div className="rounded-lg border-2 border-green-700 bg-green-600 px-3 py-2 space-y-1 shadow-md">
+              <p className="text-xs font-extrabold text-white uppercase tracking-widest">📋 Orientações de Produção</p>
+              {ordem?.orientacoes && (
+                <p className="text-sm font-bold text-white whitespace-pre-wrap">{ordem.orientacoes}</p>
+              )}
+              {oleoRec && (
+                <p className="text-xs font-bold text-white flex items-center gap-1.5">
+                  <Droplet className="h-3.5 w-3.5 shrink-0" />
+                  Óleo: {fmtL(oleoRec.oleo_litros)} L / {oleoRec.base_kg} kg → {calcOleoOP(oleoRec.oleo_litros, oleoRec.base_kg, ordem?.quantidade ?? 0)} L nesta OP
+                </p>
+              )}
+            </div>
+          )}
+
+          {!ordem?.obs && !ordem?.orientacoes && !oleoRec && (
+            <p className="text-sm text-muted-foreground text-center py-4">
+              Sem orientações registradas para esta OP.
+            </p>
+          )}
+        </div>
+
+        <DialogFooter className="gap-2 pt-2 border-t">
+          <div className="flex-1 flex items-center gap-1">
+            <Button variant="ghost" size="sm" onClick={onAnterior} disabled={filaIdx === 0} className="h-8 px-2">
+              <ChevronLeft className="h-4 w-4" />
+            </Button>
+            <span className="text-xs text-muted-foreground">{filaIdx + 1} / {filaTotal}</span>
+            <Button variant="ghost" size="sm" onClick={onProxima} disabled={filaIdx >= filaTotal - 1} className="h-8 px-2">
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+          </div>
+          <Button variant="outline" onClick={onFechar}>Fechar</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+});
+
 export default function PainelMistura({ perfilNome = '' }: { perfilNome?: string }) {
   const [ordens, setOrdens] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -212,6 +333,7 @@ export default function PainelMistura({ perfilNome = '' }: { perfilNome?: string
   const [separadasAberta, setSeparadasAberta] = useState(false);
   const [futurasAberta, setFuturasAberta] = useState<Record<string, boolean>>({});
   const [aba, setAba] = useState<'misturas' | 'separacao'>('misturas');
+  const [verMisturaIdx, setVerMisturaIdx] = useState<number | null>(null);
 
   const sorted = useMemo(() => sortOrdens(ordens), [ordens]);
   const emMistura = useMemo(() => sorted.find((o) => o.status === "em_mistura") ?? null, [sorted]);
@@ -751,20 +873,31 @@ export default function PainelMistura({ perfilNome = '' }: { perfilNome?: string
                         Lote {ordem.lote} · {formatKg(ordem.quantidade)} kg{ordem.linha ? ` · Linha ${ordem.linha}` : ""}
                       </div>
                     </div>
-                    {pesando ? (
-                      <Button variant="outline" disabled className="shrink-0 h-8 px-2 text-xs text-muted-foreground">
-                        Aguardando pesagem
-                      </Button>
-                    ) : !emMistura ? (
+                    <div className="flex items-center gap-1 shrink-0">
                       <Button
-                        variant="outline"
-                        onClick={() => iniciarMistura(ordem)}
-                        className="shrink-0 min-h-[44px] sm:min-h-0 sm:h-8 px-3 text-sm"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setVerMisturaIdx(i)}
+                        className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
+                        title="Ver mistura"
                       >
-                        <Play className="h-4 w-4 sm:h-3 sm:w-3 mr-1.5 sm:mr-1" />
-                        Iniciar
+                        <Eye className="h-4 w-4" />
                       </Button>
-                    ) : null}
+                      {pesando ? (
+                        <Button variant="outline" disabled className="shrink-0 h-8 px-2 text-xs text-muted-foreground">
+                          Aguardando pesagem
+                        </Button>
+                      ) : !emMistura ? (
+                        <Button
+                          variant="outline"
+                          onClick={() => iniciarMistura(ordem)}
+                          className="shrink-0 min-h-[44px] sm:min-h-0 sm:h-8 px-3 text-sm"
+                        >
+                          <Play className="h-4 w-4 sm:h-3 sm:w-3 mr-1.5 sm:mr-1" />
+                          Iniciar
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
 
                   {/* Adições para mistura */}
@@ -1030,6 +1163,17 @@ export default function PainelMistura({ perfilNome = '' }: { perfilNome?: string
           )}
         </div>
       )}
+
+      {/* ── Dialog: Ver Mistura (read-only) ──────────────────────────────── */}
+      <VerMisturaDialog
+        ordem={verMisturaIdx !== null ? (fila[verMisturaIdx] ?? null) : null}
+        filaIdx={verMisturaIdx ?? 0}
+        filaTotal={fila.length}
+        oleoRec={verMisturaIdx !== null && fila[verMisturaIdx]?.formula_id ? (oleo[fila[verMisturaIdx].formula_id] ?? null) : null}
+        onFechar={() => setVerMisturaIdx(null)}
+        onAnterior={() => setVerMisturaIdx((i) => Math.max(0, (i ?? 0) - 1))}
+        onProxima={() => setVerMisturaIdx((i) => Math.min(fila.length - 1, (i ?? 0) + 1))}
+      />
 
       {/* ── Dialog: Separar para a linha ──────────────────────────────────── */}
       <SepararDialog
