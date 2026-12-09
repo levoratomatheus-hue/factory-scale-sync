@@ -165,11 +165,42 @@ export async function imprimirEtiqueta(data: EtiquetaData) {
   doc.output("dataurlnewwindow");
 }
 
+/** Carrega uma imagem de `src` e devolve { base64: data-URL, natW, natH }.
+ *  Aguarda onload — garante que a imagem está pronta antes de usar no PDF. */
+function carregarImagemBase64(src: string): Promise<{ base64: string; natW: number; natH: number }> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width  = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      canvas.getContext("2d")!.drawImage(img, 0, 0);
+      resolve({ base64: canvas.toDataURL("image/png"), natW: img.naturalWidth, natH: img.naturalHeight });
+    };
+    img.onerror = () => reject(new Error(`Falha ao carregar ${src}`));
+    img.src = src;
+  });
+}
+
 export async function imprimirEtiquetaLiberacao(data: EtiquetaLiberacaoPDFData) {
   // Zebra ZD220: 106 × 65 mm — mesmo tamanho/margens da etiqueta de pesagem
   const W = 106;
   const H = 65;
   const PAD = 2;
+
+  // ── Carrega logo antes de criar o PDF (evita imagem em branco) ────────────
+  // Por enquanto usa sempre logo-zan-collor.png; Pigma será tratada depois.
+  let logoBase64 = "";
+  let logoNatW = 0;
+  let logoNatH = 1;
+  try {
+    const img = await carregarImagemBase64("/logo-zan-collor.png");
+    logoBase64 = img.base64;
+    logoNatW   = img.natW;
+    logoNatH   = img.natH;
+  } catch {
+    // se o arquivo não existir, cai no fallback de texto abaixo
+  }
 
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: [106, 65] });
 
@@ -180,54 +211,36 @@ export async function imprimirEtiquetaLiberacao(data: EtiquetaLiberacaoPDFData) 
   doc.setFillColor(255, 255, 255);
   doc.rect(0, 0, W, H, "F");
 
-  // ── Faixa superior (marca) — idêntica à imprimirEtiqueta ─────────────────
+  // ── Faixa superior com logo ───────────────────────────────────────────────
   const headerH = 19;
 
-  if (data.marca === "Pigma") {
-    doc.setFillColor(253, 242, 248);
-    doc.rect(0, 0, W, headerH, "F");
-    doc.setFontSize(20);
-    doc.setFont("Anton", "normal");
-    doc.setTextColor(190, 24, 93);
-    doc.text("PIGMA", W / 2, 12, { align: "center" });
-    doc.setFontSize(8);
-    doc.setTextColor(190, 24, 93);
-    doc.text("Pigmentos de Alta Performance", W / 2, 17.5, { align: "center" });
-    doc.setDrawColor(236, 72, 153);
-    doc.setLineWidth(0.4);
-    doc.line(0, headerH, W, headerH);
+  doc.setFillColor(245, 243, 255);           // fundo roxo ZC
+  doc.rect(0, 0, W, headerH, "F");
 
-  } else if (data.marca === "Zan Collor") {
-    doc.setFillColor(245, 243, 255);
-    doc.rect(0, 0, W, headerH, "F");
+  if (logoBase64) {
+    // Altura máxima 12 mm, largura proporcional, centralizado verticalmente
+    const logoH = 12;
+    const logoW = logoH * (logoNatW / logoNatH);
+    const logoX = (W - logoW) / 2;
+    const logoY = (headerH - logoH) / 2;
+    doc.addImage(logoBase64, "PNG", logoX, logoY, logoW, logoH);
+  } else {
+    // Fallback: texto caso o arquivo não exista
     doc.setFontSize(20);
     doc.setFont("Anton", "normal");
     const zanPart = "ZAN ";
     const colPart = "COLLOR";
     const totalTW = doc.getTextWidth(zanPart + colPart);
-    const startX = (W - totalTW) / 2;
+    const startX  = (W - totalTW) / 2;
     doc.setTextColor(109, 40, 217);
     doc.text(zanPart, startX, 12);
     doc.setTextColor(29, 78, 216);
     doc.text(colPart, startX + doc.getTextWidth(zanPart), 12);
-    doc.setFontSize(8);
-    doc.setTextColor(109, 40, 217);
-    doc.text("masterbatches", W / 2, 17.5, { align: "center" });
-    doc.setDrawColor(124, 58, 237);
-    doc.setLineWidth(0.4);
-    doc.line(0, headerH, W, headerH);
-
-  } else {
-    doc.setFillColor(245, 245, 245);
-    doc.rect(0, 0, W, headerH, "F");
-    doc.setFontSize(18);
-    doc.setFont("Anton", "normal");
-    doc.setTextColor(30, 30, 30);
-    doc.text(data.marca ?? "", W / 2, 13, { align: "center" });
-    doc.setDrawColor(200, 200, 200);
-    doc.setLineWidth(0.4);
-    doc.line(0, headerH, W, headerH);
   }
+
+  doc.setDrawColor(124, 58, 237);
+  doc.setLineWidth(0.4);
+  doc.line(0, headerH, W, headerH);
 
   // ── Produto ──────────────────────────────────────────────────────────────
   doc.setFontSize(14);
