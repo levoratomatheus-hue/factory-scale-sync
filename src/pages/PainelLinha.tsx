@@ -8,7 +8,7 @@ import { proximoDiaUtil } from "@/lib/diasUteis";
 import { avancarOPNaFrenteDoDia } from "@/lib/recalcularPosicoes";
 import { MarcaBadge } from "@/components/MarcaBadge";
 import { StatusBadge } from "@/components/StatusBadge";
-import { ArrowLeft, CalendarCheck2, CheckCircle2, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, ClipboardList, Loader2, Factory, Layers, PauseCircle, Play, Thermometer, Trash2, RefreshCw, Eye, Droplet, FlaskConical } from "lucide-react";
+import { ArrowLeft, CalendarCheck2, CheckCircle2, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Clock, ClipboardList, Loader2, Factory, Layers, PauseCircle, Play, Thermometer, Trash2, RefreshCw, Eye, Droplet, FlaskConical } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/use-toast";
 import { format } from "date-fns";
@@ -788,13 +788,13 @@ export default function PainelLinha({ linha }: PainelLinhaProps) {
       ordem_id: emLinha.id,
       status_anterior: 'em_linha',
       status_novo: 'em_linha',
-      observacao: `Material secando — finalização pendente${secandoObs.trim() ? ': ' + secandoObs.trim() : ''}`,
+      observacao: `OP deixada para finalizar depois${secandoObs.trim() ? ': ' + secandoObs.trim() : ''}`,
     });
     setOrdens((prev) => prev.map((o) => o.id === emLinha.id ? { ...o, finalizacao_pendente: true, finalizacao_pendente_em: agora } : o));
     setSavingSecando(false);
     setSecandoConfirmOpen(false);
     setSecandoObs('');
-    toast({ title: 'Material deixado para secar', description: 'A próxima OP da fila pode ser iniciada.' });
+    toast({ title: 'OP marcada para finalizar depois', description: 'A próxima OP da fila pode ser iniciada.' });
   };
 
   const voltarProducao = async (ordem: any) => {
@@ -903,14 +903,6 @@ export default function PainelLinha({ linha }: PainelLinhaProps) {
             </div>
             <span className="text-sm text-muted-foreground shrink-0">Lote {emLinha.lote}</span>
             <div className="flex items-center gap-1.5 shrink-0">
-              <Button
-                variant="outline"
-                onClick={() => setSecandoConfirmOpen(true)}
-                className="min-h-[44px] sm:min-h-0 sm:h-7 px-2.5 sm:px-2 text-xs gap-1 text-orange-600 border-orange-300 hover:bg-orange-50"
-              >
-                <span className="hidden xs:inline">Deixar secando</span>
-                <span className="xs:hidden">Secar</span>
-              </Button>
               <Button variant="outline" onClick={() => setParadaOpen(true)} className="min-h-[44px] sm:min-h-0 sm:h-7 px-2.5 sm:px-2 text-xs gap-1">
                 <PauseCircle className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                 <span className="hidden xs:inline">Nova Parada</span>
@@ -931,14 +923,24 @@ export default function PainelLinha({ linha }: PainelLinhaProps) {
             <div className="flex items-baseline gap-3 flex-wrap">
               <div className="text-xl font-bold leading-tight">{emLinha.produto}</div>
               <MarcaBadge marca={emLinha.marca} />
-              <button
-                type="button"
-                onClick={() => setOpExpandida((v) => !v)}
-                className="ml-auto flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground rounded-md border px-2 py-1 transition-colors shrink-0"
-              >
-                {opExpandida ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-                {opExpandida ? "Minimizar" : "Expandir"}
-              </button>
+              <div className="ml-auto flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setSecandoConfirmOpen(true)}
+                  className="flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground rounded-md border px-2 py-1 transition-colors"
+                >
+                  <Clock className="h-3.5 w-3.5" />
+                  Finalizar depois
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOpExpandida((v) => !v)}
+                  className="flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground rounded-md border px-2 py-1 transition-colors"
+                >
+                  {opExpandida ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                  {opExpandida ? "Minimizar" : "Expandir"}
+                </button>
+              </div>
             </div>
 
           <div className="text-3xl font-extrabold text-primary">
@@ -1310,10 +1312,10 @@ export default function PainelLinha({ linha }: PainelLinhaProps) {
           <AlertDialog open={secandoConfirmOpen} onOpenChange={setSecandoConfirmOpen}>
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle>Deixar secando — finalizar depois?</AlertDialogTitle>
+                <AlertDialogTitle>Finalizar depois?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  O material ficará secando na mesa. A linha ficará liberada para iniciar a próxima OP.
-                  <br />A OP continuará como "em linha" e aparecerá na seção "A finalizar".
+                  Deixar esta OP para finalizar depois? Você poderá iniciar a próxima OP.
+                  <br />A OP continuará em andamento e aparecerá na seção "A finalizar".
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <div className="px-1 py-2">
@@ -1372,7 +1374,7 @@ export default function PainelLinha({ linha }: PainelLinhaProps) {
           <div className="space-y-2">
             {emSecando.map((ordem) => {
               const isAberta = ordemFinalizando?.id === ordem.id;
-              const secandoDesde = ordem.finalizacao_pendente_em
+              const aguardandoDesde = ordem.finalizacao_pendente_em
                 ? new Date(ordem.finalizacao_pendente_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
                 : null;
               return (
@@ -1382,13 +1384,13 @@ export default function PainelLinha({ linha }: PainelLinhaProps) {
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-sm font-medium">{ordem.produto}</span>
                         <MarcaBadge marca={ordem.marca} size="sm" />
-                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-400 uppercase tracking-wide">
-                          Secando
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-400 uppercase tracking-wide">
+                          <Clock className="h-2.5 w-2.5" />A finalizar
                         </span>
                       </div>
                       <div className="text-xs text-muted-foreground">
                         Lote {ordem.lote} · {formatKg(ordem.quantidade)} kg
-                        {secandoDesde && <> · secando desde {secandoDesde}</>}
+                        {aguardandoDesde && <> · aguardando desde {aguardandoDesde}</>}
                       </div>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
@@ -1396,7 +1398,7 @@ export default function PainelLinha({ linha }: PainelLinhaProps) {
                         variant="outline"
                         size="sm"
                         disabled={!!emLinha}
-                        title={emLinha ? 'Finalize ou deixe secando a OP atual primeiro' : undefined}
+                        title={emLinha ? 'Finalize ou use "Finalizar depois" na OP atual primeiro' : undefined}
                         onClick={() => setOrdemFinalizando(isAberta ? null : ordem)}
                         className="h-8 px-3 text-xs"
                       >
@@ -1406,7 +1408,7 @@ export default function PainelLinha({ linha }: PainelLinhaProps) {
                         variant="ghost"
                         size="sm"
                         disabled={!!emLinha}
-                        title={emLinha ? 'Finalize ou deixe secando a OP atual primeiro' : undefined}
+                        title={emLinha ? 'Finalize ou use "Finalizar depois" na OP atual primeiro' : undefined}
                         onClick={() => voltarProducao(ordem)}
                         className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground"
                       >

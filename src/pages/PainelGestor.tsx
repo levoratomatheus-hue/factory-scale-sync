@@ -460,7 +460,7 @@ export default function PainelGestor({ onCriarOP }: PainelGestorProps = {}) {
                       <StatusBadge status={op.status} />
                       {(op as any).finalizacao_pendente && (
                         <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-400 whitespace-nowrap">
-                          Secando – a finalizar
+                          Aguardando finalização
                         </span>
                       )}
                     </td>
@@ -496,7 +496,7 @@ export default function PainelGestor({ onCriarOP }: PainelGestorProps = {}) {
                       <StatusBadge status={op.status} />
                       {(op as any).finalizacao_pendente && (
                         <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-400 whitespace-nowrap">
-                          Secando – a finalizar
+                          Aguardando finalização
                         </span>
                       )}
                     </div>
