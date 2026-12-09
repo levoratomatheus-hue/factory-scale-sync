@@ -41,6 +41,29 @@ export function sortOrdens<T extends { status: string; posicao?: number | null; 
   });
 }
 
+/** Extrai a classe do nome do produto: texto antes do primeiro hífen.
+ *  Ex: "MBG-10-1869 AZUL-A" → "MBG", "ADT-01-2002 VERMELHO" → "ADT" */
+const CLASSE_OVERRIDES: { match: RegExp; classe: string }[] = [
+  { match: /^borra\s+geral\s+produ[çc][aã]o$/i, classe: "CPT" },
+];
+export function getClasse(produto: string | null | undefined): string {
+  if (!produto) return "Sem classe";
+  const base = String(produto).split("-")[0].trim();
+  const override = CLASSE_OVERRIDES.find(({ match }) => match.test(base));
+  return override ? override.classe : base;
+}
+
+/** Adiciona N meses a uma data dd/mm/aaaa sem estourar o mês.
+ *  Ex: "31/01/2024" + 1 → "29/02/2024" */
+export function addMeses(dataDDMMAAAA: string, meses: number): string {
+  const [d, m, y] = dataDDMMAAAA.split("/").map(Number);
+  const result = new Date(y, m - 1 + meses, 1);
+  // Último dia do mês alvo caso o dia original não exista
+  const ultimoDia = new Date(result.getFullYear(), result.getMonth() + 1, 0).getDate();
+  result.setDate(Math.min(d, ultimoDia));
+  return `${String(result.getDate()).padStart(2, "0")}/${String(result.getMonth() + 1).padStart(2, "0")}/${result.getFullYear()}`;
+}
+
 export function parseHoras(
   horaInicio: string | null | undefined,
   horaFim: string | null | undefined

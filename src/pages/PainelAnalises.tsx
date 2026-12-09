@@ -1,6 +1,6 @@
 import { useState, useMemo, useCallback, useEffect, memo, createContext, useContext } from "react";
 import { useAnalises, useParadasAnalises, useRegistrosDiariosAnalises } from "@/hooks/useOrdens";
-import { parseHoras, cn } from "@/lib/utils";
+import { parseHoras, cn, getClasse } from "@/lib/utils";
 import { OrdemCard, FIELDS as ORDEM_FIELDS } from '@/pages/ConsultaProducaoProduto';
 import { supabase } from "@/integrations/supabase/client";
 import { Loader2, TrendingUp, Gauge, Factory, BarChart2, CalendarRange, Clock, Search, X, XCircle as XCircleIcon, FileDown, ChevronDown } from "lucide-react";
@@ -108,18 +108,6 @@ const FAIXAS = [
   { label: "> 200 kg",     min: 200, max: Infinity },
 ];
 
-// Extrai a classe do nome do produto: texto antes do primeiro hífen
-// Ex: "MBG-10-1869 AZUL-A" → "MBG", "PTA-01-2002 VERMELHO" → "PTA"
-// Mapeamento explícito: "BORRA GERAL PRODUÇÃO" é classificada como CPT
-const CLASSE_OVERRIDES: { match: RegExp; classe: string }[] = [
-  { match: /^borra\s+geral\s+produ[çc][aã]o$/i, classe: "CPT" },
-];
-function getClasse(produto: string | null | undefined): string {
-  if (!produto) return "Sem classe";
-  const base = String(produto).split("-")[0].trim();
-  const override = CLASSE_OVERRIDES.find(({ match }) => match.test(base));
-  return override ? override.classe : base;
-}
 
 // ── Tooltips ──────────────────────────────────────────────────────────────────
 

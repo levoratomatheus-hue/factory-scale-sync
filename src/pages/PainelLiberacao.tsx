@@ -1173,7 +1173,6 @@ export default function PainelLiberacao() {
                         produto: ordem.produto,
                         marca: ordem.marca,
                         lote: ordem.lote,
-                        formulaId: ordem.formula_id,
                         quantidade: peso,
                         dataProd,
                       });

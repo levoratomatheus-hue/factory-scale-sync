@@ -357,7 +357,6 @@ export function OrdemCard({ ordem }: { ordem: Ordem }) {
                 produto: ordem.produto,
                 marca: ordem.marca,
                 lote: ordem.lote,
-                formulaId: ordem.formula_id,
                 quantidade: peso,
                 dataProd,
               });
