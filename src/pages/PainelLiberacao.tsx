@@ -1203,25 +1203,6 @@ export default function PainelLiberacao() {
                   })()}
                   <Button
                     size="sm"
-                    variant="ghost"
-                    className="text-muted-foreground hover:text-foreground px-2"
-                    title="Etiqueta ZPL (Zebra)"
-                    onClick={() => {
-                      setZplCopiado(false);
-                      setZplAtivo(gerarZplLiberacao({
-                        produto: ordem.produto,
-                        lote: ordem.lote,
-                        formula_id: ordem.formula_id,
-                        data_conclusao: ordem.data_conclusao ?? null,
-                        registros: registrosPorOrdem[ordem.id] ?? [],
-                      }));
-                    }}
-                  >
-                    <Printer className="h-3.5 w-3.5" />
-                    <span className="ml-1 text-xs">ZPL</span>
-                  </Button>
-                  <Button
-                    size="sm"
                     variant="outline"
                     className="border-red-300 text-red-600 hover:bg-red-50"
                     onClick={() => { setReprovarOrdem(ordem); setReprovarTipo("normal"); setMotivoReprovacao(""); }}
