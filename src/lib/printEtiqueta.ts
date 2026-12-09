@@ -264,13 +264,14 @@ function renderPaginaLiberacao(
 }
 
 /** Carrega logo e abre janela antes do await para preservar gesto do usuário. */
-async function prepararImpressaoLiberacao() {
+async function prepararImpressaoLiberacao(marca: string | null | undefined) {
   const win = window.open("about:blank", "_blank");
+  const logoSrc = marca === "Pigma" ? "/logo-pigma.png" : "/logo-zan-collor.png";
   let logoBase64 = "";
   let logoNatW = 0;
   let logoNatH = 1;
   try {
-    const img = await carregarImagemBase64("/logo-zan-collor.png");
+    const img = await carregarImagemBase64(logoSrc);
     logoBase64 = img.base64;
     logoNatW   = img.natW;
     logoNatH   = img.natH;
@@ -296,7 +297,7 @@ function abrirPDF(doc: jsPDF, win: Window | null) {
 }
 
 export async function imprimirEtiquetaLiberacao(data: EtiquetaLiberacaoPDFData) {
-  const { win, logoBase64, logoNatW, logoNatH } = await prepararImpressaoLiberacao();
+  const { win, logoBase64, logoNatW, logoNatH } = await prepararImpressaoLiberacao(data.marca);
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: [106, 65] });
   doc.addFileToVFS("Anton-Regular.ttf", ANTON_FONT_BASE64);
   doc.addFont("Anton-Regular.ttf", "Anton", "normal");
@@ -309,7 +310,7 @@ export async function imprimirEtiquetasProducao(
   base: EtiquetaLiberacaoPDFData,
   volumes: EmbalagemLinha[],
 ) {
-  const { win, logoBase64, logoNatW, logoNatH } = await prepararImpressaoLiberacao();
+  const { win, logoBase64, logoNatW, logoNatH } = await prepararImpressaoLiberacao(base.marca);
 
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: [106, 65] });
   doc.addFileToVFS("Anton-Regular.ttf", ANTON_FONT_BASE64);
