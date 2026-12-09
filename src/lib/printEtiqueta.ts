@@ -224,7 +224,7 @@ function renderPaginaLiberacao(
   doc.setFont("Anton", "normal");
   let prodFontSize = 20;
   doc.setFontSize(prodFontSize);
-  while (prodFontSize > 10 && doc.getTextWidth(data.produto) > W - PAD * 2) {
+  while (prodFontSize > 10 && doc.getTextWidth(data.produto) > W - 16) {
     prodFontSize -= 1;
     doc.setFontSize(prodFontSize);
   }
