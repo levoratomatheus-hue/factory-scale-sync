@@ -195,7 +195,7 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
     try { return localStorage.getItem("prev_tipo") ?? ""; } catch { return ""; }
   });
   const [expandido, setExpandido] = useState<Record<string, boolean>>({});
-  const [mostrarInativos, setMostrarInativos] = useState(false);
+  // mostrarInativos removido: equipamentos inativos sempre aparecem no final
   const [mostrarItensInativos, setMostrarItensInativos] = useState(false);
   const [checklistsAbertos, setChecklistsAbertos] = useState<Record<string, boolean>>({});
   const [periEditando, setPeriEditando] = useState<string | null>(null);
@@ -648,8 +648,45 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
   const equipDoFormManut = equipamentos.find((e) => e.id === formManut.equipamento_id);
 
   function renderEquipCard(equip: Equipamento, tipoId: string | null, showClassificar?: boolean) {
+    const inativo = equip.status !== "ativo";
     const planosEquip = planosPorEquip[equip.id] ?? [];
     const aberto = expandido[equip.id] ?? false;
+
+    // Inativos: card vermelho, sem cálculos de alerta
+    if (inativo) {
+      return (
+        <div key={equip.id} className="rounded-lg border border-red-200 dark:border-red-800 border-l-[3px] border-l-red-400 dark:border-l-red-600 bg-red-50/60 dark:bg-red-950/20 overflow-hidden">
+          <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+            <button onClick={() => setExpandido((s) => ({ ...s, [equip.id]: !aberto }))} className="flex items-center gap-2.5 min-w-0 text-left">
+              <ChevronDown className={`h-4 w-4 text-muted-foreground shrink-0 transition-transform ${aberto ? "" : "-rotate-90"}`} />
+              <div className="min-w-0">
+                <div className="font-semibold text-sm leading-tight truncate text-muted-foreground">{equip.nome}</div>
+                {(() => { const metaParts = [equip.tag, equip.linha ? `Linha ${equip.linha}` : null]; return metaParts.filter(Boolean).length ? <div className="text-[11px] text-muted-foreground/70 truncate">{metaParts.filter(Boolean).join(" \u00b7 ")}</div> : null; })()}
+              </div>
+            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300 font-semibold">Inativo</span>
+              {isGestor && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button className="p-1 rounded-md hover:bg-muted text-muted-foreground"><MoreVertical className="h-4 w-4" /></button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onClick={() => abrirEditarEquip(equip)}>Editar</DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </div>
+          </div>
+          {aberto && (
+            <div className="border-t border-red-200 dark:border-red-800 px-3.5 py-3 text-xs text-muted-foreground">
+              Equipamento inativo — sem alertas.
+            </div>
+          )}
+        </div>
+      );
+    }
+
     const resumo = resumoStatus(planosEquip);
 
     // Checklist preventiva status
@@ -690,7 +727,6 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
             {/* Em dia: apenas se tudo ok e há algo a rastrear */}
             {!hasVencida && !hasAvencer && hasAnyPlan && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">Em dia</span>}
             <span className="text-[11px] text-muted-foreground tabular-nums">{planosEquip.length}</span>
-            {equip.status === "inativo" && <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400">Inativo</span>}
             {showClassificar && (
               <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => { setDialogClassificar(equip); setTipoClassificar(""); }}>Classificar</Button>
             )}
@@ -815,21 +851,15 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
   }
 
   function renderTipoTab(tipo: PreventivaTipo) {
-    const equipsTipo = equipamentos.filter((e) => e.tipo_id === tipo.id && (mostrarInativos || e.status === "ativo"));
+    const _ativos = equipamentos.filter((e) => e.tipo_id === tipo.id && e.status === "ativo");
+    const _inativos = equipamentos.filter((e) => e.tipo_id === tipo.id && e.status !== "ativo");
+    const equipsTipo = [..._ativos, ..._inativos];
     const todosTipoItens = itensPorTipo[tipo.id] ?? [];
     const tipoItensLocal = todosTipoItens.filter((i) => mostrarItensInativos || i.ativo);
     const checklistAberto = checklistsAbertos[tipo.id] !== false; // padrão: aberto
 
     return (
       <div className="space-y-4">
-        {/* Toggle mostrar inativos */}
-        <div className="flex items-center gap-2">
-          <button onClick={() => setMostrarInativos(!mostrarInativos)} className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors">
-            {mostrarInativos ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-            {mostrarInativos ? "Ocultar inativos" : "Mostrar inativos"}
-          </button>
-        </div>
-
         {/* Lista de equipamentos */}
         {equipsTipo.length === 0 ? (
           <div className="text-center text-muted-foreground py-10 border rounded-xl text-sm">
