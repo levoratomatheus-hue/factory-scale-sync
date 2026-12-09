@@ -6,7 +6,7 @@
 
 import { jsPDF } from "jspdf";
 import { ANTON_FONT_BASE64 } from "./antonFont";
-import { formatKg, getClasse } from "./utils";
+import { formatKg, getClasse, type EmbalagemLinha } from "./utils";
 
 export type { EtiquetaData, EtiquetaLiberacaoData } from "./printZpl";
 export { gerarZplLiberacao, gerarZplBalancaMistura, sanitizeZpl } from "./printZpl";
@@ -181,47 +181,26 @@ function carregarImagemBase64(src: string): Promise<{ base64: string; natW: numb
   });
 }
 
-export async function imprimirEtiquetaLiberacao(data: EtiquetaLiberacaoPDFData) {
-  // Zebra ZD220: 106 × 65 mm — mesmo tamanho/margens da etiqueta de pesagem
+/** Renderiza uma página de etiqueta de liberação no doc jsPDF atual. */
+function renderPaginaLiberacao(
+  doc: jsPDF,
+  data: EtiquetaLiberacaoPDFData & { quantidade: number },
+  logoBase64: string, logoNatW: number, logoNatH: number,
+) {
   const W = 106;
   const H = 65;
   const PAD = 2;
-
-  // Abre a janela ANTES de qualquer await — browsers bloqueiam window.open
-  // chamado após um await (perde contexto do gesto do usuário).
-  const win = window.open("about:blank", "_blank");
-
-  // ── Carrega logo antes de criar o PDF (evita imagem em branco) ────────────
-  // Por enquanto usa sempre logo-zan-collor.png; Pigma será tratada depois.
-  let logoBase64 = "";
-  let logoNatW = 0;
-  let logoNatH = 1;
-  try {
-    const img = await carregarImagemBase64("/logo-zan-collor.png");
-    logoBase64 = img.base64;
-    logoNatW   = img.natW;
-    logoNatH   = img.natH;
-  } catch {
-    // se o arquivo não existir, cai no fallback de texto abaixo
-  }
-
-  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: [106, 65] });
-
-  doc.addFileToVFS("Anton-Regular.ttf", ANTON_FONT_BASE64);
-  doc.addFont("Anton-Regular.ttf", "Anton", "normal");
 
   // ── Fundo branco ─────────────────────────────────────────────────────────
   doc.setFillColor(255, 255, 255);
   doc.rect(0, 0, W, H, "F");
 
   // ── Faixa superior com logo ───────────────────────────────────────────────
-  // Logo: largura total da área útil (W - 2×PAD = 102 mm), altura proporcional,
-  // limitada a 20 mm. headerH ajustado dinamicamente com 2 mm de padding.
-  const logoW = W - 2 * PAD;                              // 102 mm
+  const logoW = W - 2 * PAD;
   const logoH = logoBase64
     ? Math.min(logoW * (logoNatH / logoNatW), 20)
-    : 14;                                                  // fallback texto
-  const headerH = logoH + PAD * 2;                        // 2 mm cima + 2 mm baixo
+    : 14;
+  const headerH = logoH + PAD * 2;
 
   doc.setFillColor(245, 243, 255);
   doc.rect(0, 0, W, headerH, "F");
@@ -229,7 +208,6 @@ export async function imprimirEtiquetaLiberacao(data: EtiquetaLiberacaoPDFData) 
   if (logoBase64) {
     doc.addImage(logoBase64, "PNG", PAD, PAD, logoW, logoH);
   } else {
-    // Fallback: texto caso o arquivo não exista
     doc.setFontSize(20);
     doc.setFont("Anton", "normal");
     const zanPart = "ZAN ";
@@ -297,14 +275,60 @@ export async function imprimirEtiquetaLiberacao(data: EtiquetaLiberacaoPDFData) 
   doc.setDrawColor(160, 160, 160);
   doc.setLineWidth(0.4);
   doc.roundedRect(0.5, 0.5, W - 1, H - 1, 1, 1, "S");
+}
 
-  // Usa blob URL — data: URLs são bloqueadas pelo Chrome em navegação programática
+/** Carrega logo e abre janela antes do await para preservar gesto do usuário. */
+async function prepararImpressaoLiberacao() {
+  const win = window.open("about:blank", "_blank");
+  let logoBase64 = "";
+  let logoNatW = 0;
+  let logoNatH = 1;
+  try {
+    const img = await carregarImagemBase64("/logo-zan-collor.png");
+    logoBase64 = img.base64;
+    logoNatW   = img.natW;
+    logoNatH   = img.natH;
+  } catch { /* fallback texto */ }
+  return { win, logoBase64, logoNatW, logoNatH };
+}
+
+function abrirPDF(doc: jsPDF, win: Window | null) {
   const blob = doc.output("blob");
-  const url = URL.createObjectURL(blob);
-  if (win) {
-    win.location.href = url;
-  } else {
-    window.open(url, "_blank");
-  }
+  const url  = URL.createObjectURL(blob);
+  if (win) { win.location.href = url; } else { window.open(url, "_blank"); }
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+export async function imprimirEtiquetaLiberacao(data: EtiquetaLiberacaoPDFData) {
+  const { win, logoBase64, logoNatW, logoNatH } = await prepararImpressaoLiberacao();
+
+  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: [106, 65] });
+  doc.addFileToVFS("Anton-Regular.ttf", ANTON_FONT_BASE64);
+  doc.addFont("Anton-Regular.ttf", "Anton", "normal");
+
+  renderPaginaLiberacao(doc, data, logoBase64, logoNatW, logoNatH);
+  abrirPDF(doc, win);
+}
+
+/** Imprime uma etiqueta por volume (p/ produção): qty × peso para cada linha. */
+export async function imprimirEtiquetasProducao(
+  base: EtiquetaLiberacaoPDFData,
+  volumes: EmbalagemLinha[],
+) {
+  const { win, logoBase64, logoNatW, logoNatH } = await prepararImpressaoLiberacao();
+
+  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: [106, 65] });
+  doc.addFileToVFS("Anton-Regular.ttf", ANTON_FONT_BASE64);
+  doc.addFont("Anton-Regular.ttf", "Anton", "normal");
+
+  let first = true;
+  for (const vol of volumes) {
+    for (let i = 0; i < vol.qty; i++) {
+      if (!first) doc.addPage([106, 65], "landscape");
+      first = false;
+      renderPaginaLiberacao(doc, { ...base, quantidade: vol.peso }, logoBase64, logoNatW, logoNatH);
+    }
+  }
+
+  abrirPDF(doc, win);
 }

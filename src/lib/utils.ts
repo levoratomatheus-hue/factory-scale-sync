@@ -41,6 +41,23 @@ export function sortOrdens<T extends { status: string; posicao?: number | null; 
   });
 }
 
+/** Detalha volumes de uma OP a partir dos registros_diários.
+ *  Lê reg.registro_producao (array {qty, peso}) e agrupa por peso, maior primeiro.
+ *  Mesma lógica do PainelExpedicao. */
+export interface EmbalagemLinha { peso: number; qty: number; }
+export function calcEmbalagens(registros: { registro_producao?: unknown }[]): EmbalagemLinha[] {
+  const totais = new Map<number, number>();
+  for (const reg of registros) {
+    const items = Array.isArray(reg.registro_producao) ? reg.registro_producao : [];
+    for (const item of items as { qty?: unknown; peso?: unknown }[]) {
+      const qty  = Number(item.qty)  || 0;
+      const peso = Number(item.peso) || 0;
+      if (qty > 0 && peso > 0) totais.set(peso, (totais.get(peso) ?? 0) + qty);
+    }
+  }
+  return [...totais.entries()].sort((a, b) => b[0] - a[0]).map(([peso, qty]) => ({ peso, qty }));
+}
+
 /** Extrai a classe do nome do produto: texto antes do primeiro hífen.
  *  Ex: "MBG-10-1869 AZUL-A" → "MBG", "ADT-01-2002 VERMELHO" → "ADT" */
 const CLASSE_OVERRIDES: { match: RegExp; classe: string }[] = [

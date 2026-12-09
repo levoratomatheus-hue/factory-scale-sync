@@ -12,7 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { toast } from '@/hooks/use-toast';
 import { MarcaBadge } from '@/components/MarcaBadge';
-import { formatDataHora } from '@/lib/utils';
+import { formatDataHora, calcEmbalagens, type EmbalagemLinha } from '@/lib/utils';
 import { Loader2, Search, Truck, RefreshCw, AlertTriangle, CheckCircle2, RotateCcw, Undo2, Clock, ClipboardCheck } from 'lucide-react';
 
 const EXPEDICAO_INICIO = '2026-12-02';
@@ -45,20 +45,6 @@ interface Props {
   papel: string;
 }
 
-interface EmbalagemLinha { peso: number; qty: number; }
-
-function calcEmbalagens(registros: any[]): EmbalagemLinha[] {
-  const totais = new Map<number, number>();
-  for (const reg of registros) {
-    const items: { qty: number; peso: number }[] = Array.isArray(reg.registro_producao) ? reg.registro_producao : [];
-    for (const item of items) {
-      const qty = Number(item.qty) || 0;
-      const peso = Number(item.peso) || 0;
-      if (qty > 0 && peso > 0) totais.set(peso, (totais.get(peso) ?? 0) + qty);
-    }
-  }
-  return [...totais.entries()].sort((a, b) => b[0] - a[0]).map(([peso, qty]) => ({ peso, qty }));
-}
 
 const fmtData = formatDataHora;
 

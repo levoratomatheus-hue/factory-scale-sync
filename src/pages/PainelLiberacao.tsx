@@ -4,7 +4,7 @@ import { baixarEstoqueOP, verificarEstoqueOP, baixarEstoqueAcerto } from "@/lib/
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "@/hooks/use-toast";
 import { parseObsLinhaItems, formatObsLinha, parseObsItems, formatObsLine } from "@/lib/obsUtils";
-import { formatKg } from "@/lib/utils";
+import { formatKg, calcEmbalagens, type EmbalagemLinha } from "@/lib/utils";
 import { MarcaBadge } from "@/components/MarcaBadge";
 import { StatusBadge } from "@/components/StatusBadge";
 import { CheckCircle2, XCircle, Loader2, ShieldCheck, Pencil, Plus, Printer, Trash2, RotateCcw } from "lucide-react";
@@ -90,6 +90,9 @@ export default function PainelLiberacao() {
   const [novoRegHoraFim, setNovoRegHoraFim] = useState("");
   const [novoRegItems, setNovoRegItems] = useState<Array<{ qty: string; peso: string }>>(() => [{ qty: "", peso: "" }, { qty: "", peso: "" }]);
   const [novoRegSaving, setNovoRegSaving] = useState(false);
+  const [confirmImpressaoProducao, setConfirmImpressaoProducao] = useState<{
+    ordem: any; volumes: EmbalagemLinha[]; dataProd: string;
+  } | null>(null);
   const [acertoItens, setAcertoItens] = useState<Record<string, { materia_prima: string; quantidade_kg: number }[]>>({});
   useEffect(() => {
     const acertoIds = ordens.filter((o: any) => o.eh_acerto).map((o) => o.id);
@@ -1149,19 +1152,18 @@ export default function PainelLiberacao() {
                     <RotateCcw className="h-4 w-4 mr-1" /> Voltar para linha
                   </Button>
                   )}
+                  {/* ── Imprimir p/ retém ── */}
                   <Button
                     size="sm"
                     variant="outline"
                     className="border-gray-300 text-gray-700 hover:bg-gray-50"
                     onClick={async () => {
                       const regs = registrosPorOrdem[ordem.id] ?? [];
-                      // Peso: quantidade_real → soma dos registros → quantidade
                       let peso: number = ordem.quantidade_real ?? 0;
                       if (!peso || peso <= 0) {
                         const fromRegs = calcQtdFromRegistros(regs);
                         peso = fromRegs ?? (ordem.quantidade ?? 0);
                       }
-                      // Data de fabricação: último registro diário → data_conclusao → hoje
                       const ultimoReg = regs.length > 0 ? regs[regs.length - 1] : null;
                       const dataProd = ultimoReg?.data
                         ? new Date(ultimoReg.data + 'T12:00:00').toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
@@ -1169,18 +1171,36 @@ export default function PainelLiberacao() {
                         ? new Date(ordem.data_conclusao).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
                         : new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
                       const { imprimirEtiquetaLiberacao } = await import('@/lib/printEtiqueta');
-                      await imprimirEtiquetaLiberacao({
-                        produto: ordem.produto,
-                        marca: ordem.marca,
-                        lote: ordem.lote,
-                        quantidade: peso,
-                        dataProd,
-                      });
+                      await imprimirEtiquetaLiberacao({ produto: ordem.produto, marca: ordem.marca, lote: ordem.lote, quantidade: peso, dataProd });
                     }}
                   >
                     <Printer className="mr-1 h-4 w-4" />
-                    Imprimir Etiqueta
+                    Imprimir p/ retém
                   </Button>
+                  {/* ── Imprimir p/ produção ── */}
+                  {(() => {
+                    const regs = registrosPorOrdem[ordem.id] ?? [];
+                    const volumes = calcEmbalagens(regs);
+                    const ultimoReg = regs.length > 0 ? regs[regs.length - 1] : null;
+                    const dataProd = ultimoReg?.data
+                      ? new Date(ultimoReg.data + 'T12:00:00').toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
+                      : ordem.data_conclusao
+                      ? new Date(ordem.data_conclusao).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
+                      : new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+                    return (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="border-gray-300 text-gray-700 hover:bg-gray-50"
+                        disabled={volumes.length === 0}
+                        title={volumes.length === 0 ? "Sem detalhamento de volumes nesta OP" : undefined}
+                        onClick={() => setConfirmImpressaoProducao({ ordem, volumes, dataProd })}
+                      >
+                        <Printer className="mr-1 h-4 w-4" />
+                        Imprimir p/ produção
+                      </Button>
+                    );
+                  })()}
                   <Button
                     size="sm"
                     variant="ghost"
@@ -1549,6 +1569,43 @@ export default function PainelLiberacao() {
             >
               {deletandoRegistro && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Excluir
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Dialog — Confirmar impressão p/ produção */}
+      <AlertDialog open={!!confirmImpressaoProducao} onOpenChange={(open) => { if (!open) setConfirmImpressaoProducao(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Confirmar impressão</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div>
+                {confirmImpressaoProducao && (() => {
+                  const total = confirmImpressaoProducao.volumes.reduce((s, v) => s + v.qty, 0);
+                  const resumo = confirmImpressaoProducao.volumes
+                    .map((v) => `${v.qty} × ${formatKg(v.peso)} kg`)
+                    .join(" + ");
+                  return <span>Serão impressas <strong>{total}</strong> etiqueta{total !== 1 ? "s" : ""}: {resumo}.</span>;
+                })()}
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={async () => {
+                if (!confirmImpressaoProducao) return;
+                const { ordem, volumes, dataProd } = confirmImpressaoProducao;
+                setConfirmImpressaoProducao(null);
+                const { imprimirEtiquetasProducao } = await import('@/lib/printEtiqueta');
+                await imprimirEtiquetasProducao(
+                  { produto: ordem.produto, marca: ordem.marca, lote: ordem.lote, dataProd },
+                  volumes,
+                );
+              }}
+            >
+              Imprimir
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -4,7 +4,7 @@ import { format, parseISO } from 'date-fns';
 import { supabase } from '@/integrations/supabase/client';
 import { StatusBadge } from '@/components/StatusBadge';
 import { MarcaBadge } from '@/components/MarcaBadge';
-import { cn, formatKg, parseHoras } from '@/lib/utils';
+import { cn, formatKg, parseHoras, calcEmbalagens, type EmbalagemLinha } from '@/lib/utils';
 import { parseObsItems } from '@/lib/obsUtils';
 
 // ── Tipos ────────────────────────────────────────────────────────────────────
@@ -212,6 +212,7 @@ export function OrdemCard({ ordem }: { ordem: Ordem }) {
   const [open, setOpen]             = useState(false);
   const [detalhes, setDetalhes]     = useState<Detalhes | null>(null);
   const [loadingDet, setLoadingDet] = useState(false);
+  const [confirmVolumes, setConfirmVolumes] = useState<{ volumes: EmbalagemLinha[]; dataProd: string } | null>(null);
   const carregado = useRef(false);
 
   // Busca detalhes apenas na primeira expansão
@@ -318,14 +319,14 @@ export function OrdemCard({ ordem }: { ordem: Ordem }) {
         </div>
       </button>
 
-      {/* ── Botão reimprimir etiqueta (só para concluído) ── */}
+      {/* ── Botões reimprimir etiqueta (só para concluído) ── */}
       {concluido && (
-        <div className="px-3 py-1.5 border-t border-black/5 dark:border-white/10 flex justify-end">
+        <div className="px-3 py-1.5 border-t border-black/5 dark:border-white/10 flex justify-end gap-3 flex-wrap">
+          {/* Imprimir p/ retém */}
           <button
             className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
             onClick={async (e) => {
               e.stopPropagation();
-              // Usar registros já carregados ou buscar agora
               let regs: RegistroDiario[] = detalhes?.registros ?? [];
               if (!detalhes) {
                 const { data } = await (supabase as any)
@@ -335,7 +336,6 @@ export function OrdemCard({ ordem }: { ordem: Ordem }) {
                   .order('data', { ascending: true });
                 regs = data ?? [];
               }
-              // Quantidade: quantidade_real → soma dos registros → quantidade
               let peso: number = ordem.quantidade_real ?? 0;
               if (!peso || peso <= 0) {
                 let total = 0;
@@ -345,7 +345,6 @@ export function OrdemCard({ ordem }: { ordem: Ordem }) {
                 });
                 peso = total > 0 ? total : (ordem.quantidade ?? 0);
               }
-              // Data de fabricação: último registro → data_conclusao → hoje
               const ultimoReg = regs.length > 0 ? regs[regs.length - 1] : null;
               const dataProd = ultimoReg?.data
                 ? new Date(ultimoReg.data + 'T12:00:00').toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
@@ -353,20 +352,87 @@ export function OrdemCard({ ordem }: { ordem: Ordem }) {
                 ? new Date(ordem.data_conclusao).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
                 : new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
               const { imprimirEtiquetaLiberacao } = await import('@/lib/printEtiqueta');
-              await imprimirEtiquetaLiberacao({
-                produto: ordem.produto,
-                marca: ordem.marca,
-                lote: ordem.lote,
-                quantidade: peso,
-                dataProd,
-              });
+              await imprimirEtiquetaLiberacao({ produto: ordem.produto, marca: ordem.marca, lote: ordem.lote, quantidade: peso, dataProd });
             }}
           >
             <Printer className="h-3.5 w-3.5" />
-            Imprimir etiqueta
+            Imprimir p/ retém
+          </button>
+          {/* Imprimir p/ produção */}
+          <button
+            className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            title={calcEmbalagens(detalhes?.registros ?? []).length === 0 ? "Sem detalhamento de volumes nesta OP" : undefined}
+            onClick={async (e) => {
+              e.stopPropagation();
+              let regs: RegistroDiario[] = detalhes?.registros ?? [];
+              if (!detalhes) {
+                const { data } = await (supabase as any)
+                  .from('registros_diarios')
+                  .select('id, data, registro_producao')
+                  .eq('ordem_id', ordem.id)
+                  .order('data', { ascending: true });
+                regs = data ?? [];
+              }
+              const volumes = calcEmbalagens(regs);
+              if (volumes.length === 0) return;
+              const ultimoReg = regs.length > 0 ? regs[regs.length - 1] : null;
+              const dataProd = ultimoReg?.data
+                ? new Date(ultimoReg.data + 'T12:00:00').toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
+                : ordem.data_conclusao
+                ? new Date(ordem.data_conclusao).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
+                : new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+              setConfirmVolumes({ volumes, dataProd });
+            }}
+          >
+            <Printer className="h-3.5 w-3.5" />
+            Imprimir p/ produção
           </button>
         </div>
       )}
+
+      {/* Dialog confirmar impressão p/ produção */}
+      {confirmVolumes && (() => {
+        const total = confirmVolumes.volumes.reduce((s, v) => s + v.qty, 0);
+        const resumo = confirmVolumes.volumes.map((v) => `${v.qty} × ${formatKg(v.peso)} kg`).join(" + ");
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+            onClick={(e) => { e.stopPropagation(); setConfirmVolumes(null); }}
+          >
+            <div
+              className="bg-background rounded-lg shadow-xl p-6 max-w-sm w-full mx-4 space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <p className="text-sm font-semibold">Confirmar impressão</p>
+              <p className="text-sm text-muted-foreground">
+                Serão impressas <strong>{total}</strong> etiqueta{total !== 1 ? "s" : ""}: {resumo}.
+              </p>
+              <div className="flex justify-end gap-2">
+                <button
+                  className="px-3 py-1.5 text-sm rounded-md border hover:bg-muted transition-colors"
+                  onClick={() => setConfirmVolumes(null)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  className="px-3 py-1.5 text-sm rounded-md bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
+                  onClick={async () => {
+                    const snap = confirmVolumes;
+                    setConfirmVolumes(null);
+                    const { imprimirEtiquetasProducao } = await import('@/lib/printEtiqueta');
+                    await imprimirEtiquetasProducao(
+                      { produto: ordem.produto, marca: ordem.marca, lote: ordem.lote, dataProd: snap.dataProd },
+                      snap.volumes,
+                    );
+                  }}
+                >
+                  Imprimir
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ── Body expansível ── */}
       <div className={cn('grid transition-[grid-template-rows] duration-200', open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}>
