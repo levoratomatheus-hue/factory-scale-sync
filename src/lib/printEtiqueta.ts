@@ -220,10 +220,6 @@ function renderPaginaLiberacao(
     doc.text(colPart, startX + doc.getTextWidth(zanPart), headerH / 2 + 3);
   }
 
-  doc.setDrawColor(124, 58, 237);
-  doc.setLineWidth(0.4);
-  doc.line(0, headerH, W, headerH);
-
   // ── Produto ──────────────────────────────────────────────────────────────
   doc.setFontSize(14);
   doc.setFont("Anton", "normal");
@@ -233,13 +229,8 @@ function renderPaginaLiberacao(
   doc.text(prodLines, W / 2, prodY, { align: "center" });
   const prodBottom = prodY + (prodLines.length - 1) * 5.5;
 
-  // ── Separador ────────────────────────────────────────────────────────────
-  const sepY = prodBottom + 2;
-  doc.setDrawColor(200, 200, 200);
-  doc.setLineWidth(0.3);
-  doc.line(PAD, sepY, W - PAD, sepY);
-
   // ── Células 2×2 ──────────────────────────────────────────────────────────
+  const sepY = prodBottom + 2;
   const colMid = W / 2;
   const leftX  = PAD + (colMid - PAD) / 2;
   const rightX = colMid + (W - PAD - colMid) / 2;
@@ -260,21 +251,12 @@ function renderPaginaLiberacao(
     doc.text(value, cx, valueY, { align: "center" });
   };
 
-  doc.setDrawColor(200, 200, 200);
-  doc.setLineWidth(0.2);
-  doc.line(colMid, sepY + 2, colMid, H - PAD);
-
   const validade = getClasse(data.produto) === "ADT" ? "12 meses" : "24 meses";
 
   drawCell("LOTE",       String(data.lote),                 leftX,  rowTopLabelY, rowTopValueY);
   drawCell("QUANTIDADE", `${formatKg(data.quantidade)} kg`, leftX,  rowBotLabelY, rowBotValueY);
   drawCell("DATA FAB.",  data.dataProd,                     rightX, rowTopLabelY, rowTopValueY);
   drawCell("VALIDADE",   validade,                          rightX, rowBotLabelY, rowBotValueY);
-
-  // ── Borda geral ──────────────────────────────────────────────────────────
-  doc.setDrawColor(160, 160, 160);
-  doc.setLineWidth(0.4);
-  doc.roundedRect(0.5, 0.5, W - 1, H - 1, 1, 1, "S");
 }
 
 /** Carrega logo e abre janela antes do await para preservar gesto do usuário. */
