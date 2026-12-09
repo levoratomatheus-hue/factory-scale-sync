@@ -295,8 +295,18 @@ async function prepararImpressaoLiberacao() {
 function abrirPDF(doc: jsPDF, win: Window | null) {
   const blob = doc.output("blob");
   const url  = URL.createObjectURL(blob);
-  if (win) { win.location.href = url; } else { window.open(url, "_blank"); }
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  const html = `<!DOCTYPE html><html><head><title>Etiqueta</title>
+<style>*{margin:0;padding:0}html,body,iframe{width:100%;height:100%;border:none;overflow:hidden}</style>
+</head><body><iframe src="${url}" style="width:100%;height:100%;border:none"></iframe></body></html>`;
+  if (win) {
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+  } else {
+    const w = window.open("about:blank", "_blank");
+    if (w) { w.document.open(); w.document.write(html); w.document.close(); }
+  }
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export async function imprimirEtiquetaLiberacao(data: EtiquetaLiberacaoPDFData) {
