@@ -12,12 +12,13 @@ import {
 } from '@/components/ui/dialog';
 import { toast } from '@/hooks/use-toast';
 import { MarcaBadge } from '@/components/MarcaBadge';
-import { formatDataHora, calcEmbalagens, type EmbalagemLinha } from '@/lib/utils';
+import { formatDataHora, calcEmbalagens } from '@/lib/utils';
 import { Loader2, Search, Truck, RefreshCw, AlertTriangle, CheckCircle2, RotateCcw, Undo2, Clock, ClipboardCheck } from 'lucide-react';
+import GeradorEtiqueta from '@/pages/GeradorEtiqueta';
 
 const EXPEDICAO_INICIO = '2026-12-02';
 
-type Aba = 'zc' | 'pigma' | 'baixadas';
+type Aba = 'zc' | 'pigma' | 'baixadas' | 'etiqueta';
 type FiltroBaixadas = 'todas' | 'zc' | 'pigma';
 
 interface OrdemExp {
@@ -421,16 +422,20 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
                 ? `${ordensZC.length} OP${ordensZC.length !== 1 ? 's' : ''} Zan Collor pendente${ordensZC.length !== 1 ? 's' : ''}`
                 : aba === 'pigma'
                 ? `${ordensPigma.length} OP${ordensPigma.length !== 1 ? 's' : ''} Pigma pendente${ordensPigma.length !== 1 ? 's' : ''}`
-                : `${ordensBaixadas.length} OP${ordensBaixadas.length !== 1 ? 's' : ''} baixada${ordensBaixadas.length !== 1 ? 's' : ''} nos últimos 30 dias`}
+                : aba === 'baixadas'
+                ? `${ordensBaixadas.length} OP${ordensBaixadas.length !== 1 ? 's' : ''} baixada${ordensBaixadas.length !== 1 ? 's' : ''} nos últimos 30 dias`
+                : 'Gerador de etiqueta manual'}
             </p>
           </div>
         </div>
-        <Button variant="outline" size="sm"
-          onClick={() => aba === 'baixadas' ? fetchBaixadas() : fetchPendentes()}
-          className="gap-1.5"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />Atualizar
-        </Button>
+        {aba !== 'etiqueta' && (
+          <Button variant="outline" size="sm"
+            onClick={() => aba === 'baixadas' ? fetchBaixadas() : fetchPendentes()}
+            className="gap-1.5"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />Atualizar
+          </Button>
+        )}
       </div>
 
       {/* ── Abas ── */}
@@ -488,6 +493,18 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
           }`}
         >
           Baixadas
+        </button>
+
+        {/* Gerador de Etiqueta */}
+        <button
+          onClick={() => setAba('etiqueta')}
+          className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors -mb-px whitespace-nowrap ${
+            aba === 'etiqueta'
+              ? 'border-primary text-primary'
+              : 'border-transparent text-muted-foreground hover:text-foreground hover:border-foreground/30'
+          }`}
+        >
+          Gerador de Etiqueta
         </button>
       </div>
 
@@ -629,6 +646,9 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
           )}
         </div>
       )}
+
+      {/* ── ABA: GERADOR DE ETIQUETA ── */}
+      {aba === 'etiqueta' && <GeradorEtiqueta />}
 
       {/* ── Dialog: Confirmar Conferido (Pigma) ── */}
       <AlertDialog open={!!confirmConferido} onOpenChange={o => { if (!o) setConfirmConferido(null); }}>
