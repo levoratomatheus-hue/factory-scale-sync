@@ -209,7 +209,7 @@ function renderPaginaLiberacao(
     doc.addImage(logoBase64, "PNG", PAD, PAD, logoW, logoH);
   } else {
     doc.setFontSize(20);
-    doc.setFont("Anton", "normal");
+    doc.setFont("helvetica", "bold");
     const zanPart = "ZAN ";
     const colPart = "COLLOR";
     const totalTW = doc.getTextWidth(zanPart + colPart);
@@ -220,26 +220,25 @@ function renderPaginaLiberacao(
     doc.text(colPart, startX + doc.getTextWidth(zanPart), headerH / 2 + 3);
   }
 
-  // ── Produto: fonte grande, reduz até caber em uma linha ─────────────────
-  doc.setFont("Anton", "normal");
+  // ── Produto: Helvetica Bold, fonte grande, reduz até caber em uma linha ──
+  doc.setFont("helvetica", "bold");
   let prodFontSize = 20;
   doc.setFontSize(prodFontSize);
   while (prodFontSize > 10 && doc.getTextWidth(data.produto) > W - PAD * 2) {
     prodFontSize -= 1;
     doc.setFontSize(prodFontSize);
   }
-  doc.setTextColor(15, 15, 15);
-  const prodY = headerH + prodFontSize * 0.35 + 3; // baseline ≈ cap-height abaixo do topo
+  doc.setTextColor(0, 0, 0);
+  const prodY = headerH + prodFontSize * 0.35 + 1; // gap mínimo acima do produto
   doc.text(data.produto, W / 2, prodY, { align: "center" });
 
   // ── Células 2×2: distribuídas do fim do produto até o fundo da etiqueta ──
-  const dataTop    = prodY + 4;           // pequeno gap após o produto
-  const dataBottom = H - PAD;             // margem inferior
+  const dataTop    = prodY + 3;
+  const dataBottom = H - PAD;
   const rowH       = (dataBottom - dataTop) / 2;
 
-  // Cada linha: label e valor centrados verticalmente no seu rowH
-  const r1c = dataTop + rowH * 0.5;       // centro da linha 1
-  const r2c = dataTop + rowH * 1.5;       // centro da linha 2
+  const r1c = dataTop + rowH * 0.5;
+  const r2c = dataTop + rowH * 1.5;
 
   const colMid = W / 2;
   const leftX  = PAD + (colMid - PAD) / 2;
@@ -247,12 +246,12 @@ function renderPaginaLiberacao(
 
   const drawCell = (label: string, value: string, cx: number, center: number) => {
     doc.setFontSize(10);
-    doc.setFont("Anton", "normal");
-    doc.setTextColor(10, 10, 10);
+    doc.setFont("helvetica", "bold");
+    doc.setTextColor(0, 0, 0);
     doc.text(label, cx, center - 2, { align: "center" });
     doc.setFontSize(16);
-    doc.setFont("Anton", "normal");
-    doc.setTextColor(10, 10, 10);
+    doc.setFont("helvetica", "bold");
+    doc.setTextColor(0, 0, 0);
     doc.text(value, cx, center + 5, { align: "center" });
   };
 
@@ -283,7 +282,7 @@ function abrirPDF(doc: jsPDF, win: Window | null) {
   const blob = doc.output("blob");
   const url  = URL.createObjectURL(blob);
   const html = `<!DOCTYPE html><html><head><title>Etiqueta</title>
-<style>*{margin:0;padding:0}html,body,iframe{width:100%;height:100%;border:none;overflow:hidden}</style>
+<style>*{margin:0;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}html,body,iframe{width:100%;height:100%;border:none;overflow:hidden}</style>
 </head><body><iframe src="${url}" style="width:100%;height:100%;border:none"></iframe></body></html>`;
   if (win) {
     win.document.open();
@@ -298,11 +297,7 @@ function abrirPDF(doc: jsPDF, win: Window | null) {
 
 export async function imprimirEtiquetaLiberacao(data: EtiquetaLiberacaoPDFData) {
   const { win, logoBase64, logoNatW, logoNatH } = await prepararImpressaoLiberacao();
-
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: [106, 65] });
-  doc.addFileToVFS("Anton-Regular.ttf", ANTON_FONT_BASE64);
-  doc.addFont("Anton-Regular.ttf", "Anton", "normal");
-
   renderPaginaLiberacao(doc, data, logoBase64, logoNatW, logoNatH);
   abrirPDF(doc, win);
 }
@@ -315,9 +310,6 @@ export async function imprimirEtiquetasProducao(
   const { win, logoBase64, logoNatW, logoNatH } = await prepararImpressaoLiberacao();
 
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: [106, 65] });
-  doc.addFileToVFS("Anton-Regular.ttf", ANTON_FONT_BASE64);
-  doc.addFont("Anton-Regular.ttf", "Anton", "normal");
-
   let first = true;
   for (const vol of volumes) {
     for (let i = 0; i < vol.qty; i++) {
