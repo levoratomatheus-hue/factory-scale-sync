@@ -209,7 +209,7 @@ function renderPaginaLiberacao(
     doc.addImage(logoBase64, "PNG", PAD, PAD, logoW, logoH);
   } else {
     doc.setFontSize(20);
-    doc.setFont("helvetica", "bold");
+    doc.setFont("Anton", "normal");
     const zanPart = "ZAN ";
     const colPart = "COLLOR";
     const totalTW = doc.getTextWidth(zanPart + colPart);
@@ -220,16 +220,16 @@ function renderPaginaLiberacao(
     doc.text(colPart, startX + doc.getTextWidth(zanPart), headerH / 2 + 3);
   }
 
-  // ── Produto: Helvetica Bold, fonte grande, reduz até caber em uma linha ──
-  doc.setFont("helvetica", "bold");
+  // ── Produto: fonte grande, reduz até caber em uma linha ──────────────────
+  doc.setFont("Anton", "normal");
   let prodFontSize = 20;
   doc.setFontSize(prodFontSize);
   while (prodFontSize > 10 && doc.getTextWidth(data.produto) > W - PAD * 2) {
     prodFontSize -= 1;
     doc.setFontSize(prodFontSize);
   }
-  doc.setTextColor(0, 0, 0);
-  const prodY = headerH + prodFontSize * 0.35 + 1; // gap mínimo acima do produto
+  doc.setTextColor(15, 15, 15);
+  const prodY = headerH + prodFontSize * 0.35 + 1;
   doc.text(data.produto, W / 2, prodY, { align: "center" });
 
   // ── Células 2×2: distribuídas do fim do produto até o fundo da etiqueta ──
@@ -246,12 +246,12 @@ function renderPaginaLiberacao(
 
   const drawCell = (label: string, value: string, cx: number, center: number) => {
     doc.setFontSize(10);
-    doc.setFont("helvetica", "bold");
-    doc.setTextColor(0, 0, 0);
+    doc.setFont("Anton", "normal");
+    doc.setTextColor(10, 10, 10);
     doc.text(label, cx, center - 2, { align: "center" });
     doc.setFontSize(16);
-    doc.setFont("helvetica", "bold");
-    doc.setTextColor(0, 0, 0);
+    doc.setFont("Anton", "normal");
+    doc.setTextColor(10, 10, 10);
     doc.text(value, cx, center + 5, { align: "center" });
   };
 
@@ -298,6 +298,8 @@ function abrirPDF(doc: jsPDF, win: Window | null) {
 export async function imprimirEtiquetaLiberacao(data: EtiquetaLiberacaoPDFData) {
   const { win, logoBase64, logoNatW, logoNatH } = await prepararImpressaoLiberacao();
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: [106, 65] });
+  doc.addFileToVFS("Anton-Regular.ttf", ANTON_FONT_BASE64);
+  doc.addFont("Anton-Regular.ttf", "Anton", "normal");
   renderPaginaLiberacao(doc, data, logoBase64, logoNatW, logoNatH);
   abrirPDF(doc, win);
 }
@@ -310,6 +312,8 @@ export async function imprimirEtiquetasProducao(
   const { win, logoBase64, logoNatW, logoNatH } = await prepararImpressaoLiberacao();
 
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: [106, 65] });
+  doc.addFileToVFS("Anton-Regular.ttf", ANTON_FONT_BASE64);
+  doc.addFont("Anton-Regular.ttf", "Anton", "normal");
   let first = true;
   for (const vol of volumes) {
     for (let i = 0; i < vol.qty; i++) {
