@@ -6,7 +6,7 @@
 
 import { jsPDF } from "jspdf";
 import { ANTON_FONT_BASE64 } from "./antonFont";
-import { formatKg, getClasse, addMeses } from "./utils";
+import { formatKg, getClasse } from "./utils";
 
 export type { EtiquetaData, EtiquetaLiberacaoData } from "./printZpl";
 export { gerarZplLiberacao, gerarZplBalancaMistura, sanitizeZpl } from "./printZpl";
@@ -286,13 +286,12 @@ export async function imprimirEtiquetaLiberacao(data: EtiquetaLiberacaoPDFData) 
   doc.setLineWidth(0.2);
   doc.line(colMid, sepY + 2, colMid, H - PAD);
 
-  const mesesValidade = getClasse(data.produto) === "ADT" ? 12 : 24;
-  const validade = addMeses(data.dataProd, mesesValidade);
+  const validade = getClasse(data.produto) === "ADT" ? "12 meses" : "24 meses";
 
   drawCell("LOTE",       String(data.lote),                 leftX,  rowTopLabelY, rowTopValueY);
   drawCell("QUANTIDADE", `${formatKg(data.quantidade)} kg`, leftX,  rowBotLabelY, rowBotValueY);
-  drawCell("VALIDADE",   validade,                          rightX, rowTopLabelY, rowTopValueY);
-  drawCell("DATA FAB.",  data.dataProd,                     rightX, rowBotLabelY, rowBotValueY);
+  drawCell("DATA FAB.",  data.dataProd,                     rightX, rowTopLabelY, rowTopValueY);
+  drawCell("VALIDADE",   validade,                          rightX, rowBotLabelY, rowBotValueY);
 
   // ── Borda geral ──────────────────────────────────────────────────────────
   doc.setDrawColor(160, 160, 160);
