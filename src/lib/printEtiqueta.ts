@@ -220,43 +220,48 @@ function renderPaginaLiberacao(
     doc.text(colPart, startX + doc.getTextWidth(zanPart), headerH / 2 + 3);
   }
 
-  // ── Produto ──────────────────────────────────────────────────────────────
-  doc.setFontSize(14);
+  // ── Produto: fonte grande, reduz até caber em uma linha ─────────────────
   doc.setFont("Anton", "normal");
+  let prodFontSize = 20;
+  doc.setFontSize(prodFontSize);
+  while (prodFontSize > 10 && doc.getTextWidth(data.produto) > W - PAD * 2) {
+    prodFontSize -= 1;
+    doc.setFontSize(prodFontSize);
+  }
   doc.setTextColor(15, 15, 15);
-  const prodLines = doc.splitTextToSize(data.produto, W - PAD * 2) as string[];
-  const prodY = headerH + 6;
-  doc.text(prodLines, W / 2, prodY, { align: "center" });
-  const prodBottom = prodY + (prodLines.length - 1) * 5.5;
+  const prodY = headerH + prodFontSize * 0.35 + 3; // baseline ≈ cap-height abaixo do topo
+  doc.text(data.produto, W / 2, prodY, { align: "center" });
 
-  // ── Células 2×2 ──────────────────────────────────────────────────────────
-  const sepY = prodBottom + 2;
+  // ── Células 2×2: distribuídas do fim do produto até o fundo da etiqueta ──
+  const dataTop    = prodY + 4;           // pequeno gap após o produto
+  const dataBottom = H - PAD;             // margem inferior
+  const rowH       = (dataBottom - dataTop) / 2;
+
+  // Cada linha: label e valor centrados verticalmente no seu rowH
+  const r1c = dataTop + rowH * 0.5;       // centro da linha 1
+  const r2c = dataTop + rowH * 1.5;       // centro da linha 2
+
   const colMid = W / 2;
   const leftX  = PAD + (colMid - PAD) / 2;
   const rightX = colMid + (W - PAD - colMid) / 2;
 
-  const rowTopLabelY = sepY + 4;
-  const rowTopValueY = rowTopLabelY + 6;
-  const rowBotLabelY = rowTopValueY + 8;
-  const rowBotValueY = rowBotLabelY + 6;
-
-  const drawCell = (label: string, value: string, cx: number, labelY: number, valueY: number) => {
+  const drawCell = (label: string, value: string, cx: number, center: number) => {
     doc.setFontSize(10);
     doc.setFont("Anton", "normal");
     doc.setTextColor(10, 10, 10);
-    doc.text(label, cx, labelY, { align: "center" });
+    doc.text(label, cx, center - 2, { align: "center" });
     doc.setFontSize(16);
     doc.setFont("Anton", "normal");
     doc.setTextColor(10, 10, 10);
-    doc.text(value, cx, valueY, { align: "center" });
+    doc.text(value, cx, center + 5, { align: "center" });
   };
 
   const validade = getClasse(data.produto) === "ADT" ? "12 meses" : "24 meses";
 
-  drawCell("LOTE",       String(data.lote),                 leftX,  rowTopLabelY, rowTopValueY);
-  drawCell("QUANTIDADE", `${formatKg(data.quantidade)} kg`, leftX,  rowBotLabelY, rowBotValueY);
-  drawCell("DATA FAB.",  data.dataProd,                     rightX, rowTopLabelY, rowTopValueY);
-  drawCell("VALIDADE",   validade,                          rightX, rowBotLabelY, rowBotValueY);
+  drawCell("LOTE",       String(data.lote),                 leftX,  r1c);
+  drawCell("QUANTIDADE", `${formatKg(data.quantidade)} kg`, leftX,  r2c);
+  drawCell("DATA FAB.",  data.dataProd,                     rightX, r1c);
+  drawCell("VALIDADE",   validade,                          rightX, r2c);
 }
 
 /** Carrega logo e abre janela antes do await para preservar gesto do usuário. */
