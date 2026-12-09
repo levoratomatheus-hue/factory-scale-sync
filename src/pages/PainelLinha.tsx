@@ -316,7 +316,7 @@ const OrdemFilaCard = memo(function OrdemFilaCard({
 // OP liberada pelo gestor que ainda está na balança
 const aindaEmPesagem = (o: any) => o?.status === "pendente" || o?.status === "em_pesagem";
 // OP que a linha está produzindo (normal ou ainda em pesagem)
-const isEmLinha = (o: any) => o?.status === "em_linha" || (o?.linha_iniciada && aindaEmPesagem(o));
+const isEmLinha = (o: any) => !o?.finalizacao_pendente && (o?.status === "em_linha" || (o?.linha_iniciada && aindaEmPesagem(o)));
 
 const MOTIVOS: Record<string, string> = {
   manutencao: "Manutenção",
@@ -354,6 +354,18 @@ export default function PainelLinha({ linha }: PainelLinhaProps) {
   const [obsLinha, setObsLinha] = useState("");
   const [savingDia, setSavingDia] = useState(false);
 
+  // Fluxo "Deixar secando / finalizar depois"
+  const [secandoConfirmOpen, setSecandoConfirmOpen] = useState(false);
+  const [secandoObs, setSecandoObs] = useState('');
+  const [savingSecando, setSavingSecando] = useState(false);
+  const [ordemFinalizando, setOrdemFinalizando] = useState<any | null>(null);
+  const [finalizHhFim, setFinalizHhFim] = useState('');
+  const [finalizMmFim, setFinalizMmFim] = useState('');
+  const [finalizHoraFim, setFinalizHoraFim] = useState('');
+  const [finalizProdItems, setFinalizProdItems] = useState([{ qty: '', peso: '' }, { qty: '', peso: '' }]);
+  const [finalizObsLinha, setFinalizObsLinha] = useState('');
+  const [savingFinaliz, setSavingFinaliz] = useState(false);
+
   useEffect(() => {
     const h = parseInt(hhFim, 10);
     const m = parseInt(mmFim, 10);
@@ -363,6 +375,23 @@ export default function PainelLinha({ linha }: PainelLinhaProps) {
       setHoraFim('');
     }
   }, [hhFim, mmFim]);
+
+  useEffect(() => {
+    const h = parseInt(finalizHhFim, 10);
+    const m = parseInt(finalizMmFim, 10);
+    if (!isNaN(h) && !isNaN(m) && h >= 0 && h <= 23 && m >= 0 && m <= 59)
+      setFinalizHoraFim(`${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`);
+    else setFinalizHoraFim('');
+  }, [finalizHhFim, finalizMmFim]);
+
+  useEffect(() => {
+    if (!ordemFinalizando) return;
+    setFinalizHhFim('');
+    setFinalizMmFim('');
+    setFinalizHoraFim('');
+    setFinalizProdItems([{ qty: '', peso: '' }, { qty: '', peso: '' }]);
+    setFinalizObsLinha('');
+  }, [ordemFinalizando?.id]);
 
   // Temperaturas de Processo
   const [tempOpen, setTempOpen] = useState(false);
@@ -386,7 +415,8 @@ export default function PainelLinha({ linha }: PainelLinhaProps) {
   const [paradasListOpen, setParadasListOpen] = useState(false);
 
   const emLinha = useMemo(() => ordens.find((o) => isEmLinha(o)), [ordens]);
-  const emAberto = useMemo(() => ordens.filter((o) => !isEmLinha(o)), [ordens]);
+  const emAberto = useMemo(() => ordens.filter((o) => !isEmLinha(o) && !o.finalizacao_pendente), [ordens]);
+  const emSecando = useMemo(() => ordens.filter((o) => o.status === "em_linha" && o.finalizacao_pendente), [ordens]);
 
   const { itens, loading: loadingFormula } = useFormula(
     emLinha?.formula_id ?? null,
@@ -418,7 +448,7 @@ export default function PainelLinha({ linha }: PainelLinhaProps) {
   const fetchOrdens = useCallback(async () => {
     const { data: allData } = await supabase
       .from("ordens")
-      .select("id, produto, lote, quantidade, quantidade_real, status, posicao, linha, formula_id, tamanho_batelada, obs, orientacoes, obs_laboratorio, marca, requer_mistura, data_programacao, hora_inicio, hora_fim, temperaturas, obs_carga_extra, liberada_linha, linha_iniciada, separado_linha_em, separado_linha_por")
+      .select("id, produto, lote, quantidade, quantidade_real, status, posicao, linha, formula_id, tamanho_batelada, obs, orientacoes, obs_laboratorio, marca, requer_mistura, data_programacao, hora_inicio, hora_fim, temperaturas, obs_carga_extra, liberada_linha, linha_iniciada, separado_linha_em, separado_linha_por, finalizacao_pendente, finalizacao_pendente_em")
       .eq("linha", linha)
       .or("status.in.(em_linha,aguardando_linha),and(liberada_linha.eq.true,status.in.(pendente,em_pesagem))")
       .order("data_programacao", { ascending: true })
@@ -741,6 +771,107 @@ export default function PainelLinha({ linha }: PainelLinhaProps) {
     else await Promise.all([fetchRegistros(), fetchOrdens()]);
   };
 
+  const deixarSecando = async () => {
+    if (!emLinha) return;
+    setSavingSecando(true);
+    const agora = new Date().toISOString();
+    const { error } = await (supabase as any).from('ordens').update({
+      finalizacao_pendente: true,
+      finalizacao_pendente_em: agora,
+    }).eq('id', emLinha.id);
+    if (error) {
+      toast({ title: 'Erro ao registrar', description: error.message, variant: 'destructive' });
+      setSavingSecando(false);
+      return;
+    }
+    await (supabase as any).from('historico').insert({
+      ordem_id: emLinha.id,
+      status_anterior: 'em_linha',
+      status_novo: 'em_linha',
+      observacao: `Material secando — finalização pendente${secandoObs.trim() ? ': ' + secandoObs.trim() : ''}`,
+    });
+    setOrdens((prev) => prev.map((o) => o.id === emLinha.id ? { ...o, finalizacao_pendente: true, finalizacao_pendente_em: agora } : o));
+    setSavingSecando(false);
+    setSecandoConfirmOpen(false);
+    setSecandoObs('');
+    toast({ title: 'Material deixado para secar', description: 'A próxima OP da fila pode ser iniciada.' });
+  };
+
+  const voltarProducao = async (ordem: any) => {
+    const { error } = await (supabase as any).from('ordens').update({
+      finalizacao_pendente: false,
+      finalizacao_pendente_em: null,
+    }).eq('id', ordem.id);
+    if (error) {
+      toast({ title: 'Erro', description: error.message, variant: 'destructive' });
+      return;
+    }
+    setOrdens((prev) => prev.map((o) => o.id === ordem.id ? { ...o, finalizacao_pendente: false, finalizacao_pendente_em: null } : o));
+    if (ordemFinalizando?.id === ordem.id) setOrdemFinalizando(null);
+    toast({ title: 'OP voltou para produção' });
+  };
+
+  const concluirOrdemSecando = async () => {
+    if (!ordemFinalizando) return;
+    if (!finalizHoraFim) {
+      toast({ title: 'Informe a hora de fim antes de concluir', variant: 'destructive' });
+      return;
+    }
+    const filledItems = finalizProdItems.filter((r) => r.qty.trim() || r.peso.trim());
+    if (filledItems.length === 0) {
+      toast({ title: 'Informe pelo menos um registro de produção', variant: 'destructive' });
+      return;
+    }
+    setSavingFinaliz(true);
+    const { error: errReg } = await (supabase as any).from('registros_diarios').insert({
+      ordem_id: ordemFinalizando.id,
+      data: today,
+      hora_inicio: ordemFinalizando.hora_inicio ?? null,
+      hora_fim: finalizHoraFim,
+      registro_producao: filledItems.map((r) => ({
+        qty: parseInt(r.qty) || 0,
+        peso: parseFloat(r.peso.replace(',', '.')) || 0,
+      })),
+    });
+    if (errReg) {
+      toast({ title: 'Erro ao salvar registro de produção', description: errReg.message, variant: 'destructive' });
+      setSavingFinaliz(false);
+      return;
+    }
+    const { data: todosRegistros } = await (supabase as any)
+      .from('registros_diarios')
+      .select('registro_producao')
+      .eq('ordem_id', ordemFinalizando.id);
+    let quantidadeReal = 0;
+    (todosRegistros ?? []).forEach((r: any) => {
+      const items: any[] = Array.isArray(r.registro_producao) ? r.registro_producao : [];
+      items.forEach((it: any) => { quantidadeReal += (it.qty || 0) * (it.peso || 0); });
+    });
+    const { error } = await supabase.from('ordens').update({
+      status: 'aguardando_liberacao',
+      hora_fim: finalizHoraFim,
+      hora_inicio: null,
+      obs_linha: finalizObsLinha.trim() || null,
+      motivo_reprovacao: null,
+      finalizacao_pendente: false,
+      finalizacao_pendente_em: null,
+      ...(quantidadeReal > 0 ? { quantidade_real: quantidadeReal } : {}),
+    } as any).eq('id', ordemFinalizando.id);
+    setSavingFinaliz(false);
+    if (error) {
+      toast({ title: 'Erro ao concluir ordem', description: error.message, variant: 'destructive' });
+      return;
+    }
+    await (supabase as any).from('historico').insert({
+      ordem_id: ordemFinalizando.id,
+      status_anterior: 'em_linha',
+      status_novo: 'aguardando_liberacao',
+    });
+    setOrdens((prev) => prev.filter((o) => o.id !== ordemFinalizando.id));
+    setOrdemFinalizando(null);
+    toast({ title: 'Ordem concluída com sucesso' });
+  };
+
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -772,6 +903,14 @@ export default function PainelLinha({ linha }: PainelLinhaProps) {
             </div>
             <span className="text-sm text-muted-foreground shrink-0">Lote {emLinha.lote}</span>
             <div className="flex items-center gap-1.5 shrink-0">
+              <Button
+                variant="outline"
+                onClick={() => setSecandoConfirmOpen(true)}
+                className="min-h-[44px] sm:min-h-0 sm:h-7 px-2.5 sm:px-2 text-xs gap-1 text-orange-600 border-orange-300 hover:bg-orange-50"
+              >
+                <span className="hidden xs:inline">Deixar secando</span>
+                <span className="xs:hidden">Secar</span>
+              </Button>
               <Button variant="outline" onClick={() => setParadaOpen(true)} className="min-h-[44px] sm:min-h-0 sm:h-7 px-2.5 sm:px-2 text-xs gap-1">
                 <PauseCircle className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                 <span className="hidden xs:inline">Nova Parada</span>
@@ -1168,6 +1307,35 @@ export default function PainelLinha({ linha }: PainelLinhaProps) {
             </AlertDialogContent>
           </AlertDialog>
 
+          <AlertDialog open={secandoConfirmOpen} onOpenChange={setSecandoConfirmOpen}>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Deixar secando — finalizar depois?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  O material ficará secando na mesa. A linha ficará liberada para iniciar a próxima OP.
+                  <br />A OP continuará como "em linha" e aparecerá na seção "A finalizar".
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <div className="px-1 py-2">
+                <label className="text-sm font-medium">Observação (opcional)</label>
+                <textarea
+                  value={secandoObs}
+                  onChange={(e) => setSecandoObs(e.target.value)}
+                  rows={2}
+                  placeholder="ex: material na mesa 2, secagem 2h"
+                  className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring resize-none"
+                />
+              </div>
+              <AlertDialogFooter>
+                <AlertDialogCancel disabled={savingSecando}>Cancelar</AlertDialogCancel>
+                <AlertDialogAction onClick={deixarSecando} disabled={savingSecando} className="bg-orange-600 hover:bg-orange-700">
+                  {savingSecando && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  Confirmar
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+
           </div>
         </>
       ) : (
@@ -1192,6 +1360,147 @@ export default function PainelLinha({ linha }: PainelLinhaProps) {
             </div>
           </div>
           <p>Nenhuma ordem em andamento</p>
+        </div>
+      )}
+
+      {/* Seção: OPs a finalizar (secando) */}
+      {emSecando.length > 0 && (
+        <div className="max-w-2xl mx-auto w-full">
+          <h2 className="text-sm font-semibold text-orange-600 dark:text-orange-400 mb-3 flex items-center gap-2">
+            <span>⏳ A finalizar ({emSecando.length})</span>
+          </h2>
+          <div className="space-y-2">
+            {emSecando.map((ordem) => {
+              const isAberta = ordemFinalizando?.id === ordem.id;
+              const secandoDesde = ordem.finalizacao_pendente_em
+                ? new Date(ordem.finalizacao_pendente_em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+                : null;
+              return (
+                <div key={ordem.id} className="bg-card rounded-lg border border-orange-200 dark:border-orange-800/50 p-3 space-y-3">
+                  <div className="flex items-center gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-medium">{ordem.produto}</span>
+                        <MarcaBadge marca={ordem.marca} size="sm" />
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-400 uppercase tracking-wide">
+                          Secando
+                        </span>
+                      </div>
+                      <div className="text-xs text-muted-foreground">
+                        Lote {ordem.lote} · {formatKg(ordem.quantidade)} kg
+                        {secandoDesde && <> · secando desde {secandoDesde}</>}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={!!emLinha}
+                        title={emLinha ? 'Finalize ou deixe secando a OP atual primeiro' : undefined}
+                        onClick={() => setOrdemFinalizando(isAberta ? null : ordem)}
+                        className="h-8 px-3 text-xs"
+                      >
+                        {isAberta ? 'Fechar' : 'Abrir para finalizar'}
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={!!emLinha}
+                        title={emLinha ? 'Finalize ou deixe secando a OP atual primeiro' : undefined}
+                        onClick={() => voltarProducao(ordem)}
+                        className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground"
+                      >
+                        Voltar produção
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Form de finalização expandido */}
+                  {isAberta && (
+                    <div className="border-t pt-3 space-y-4">
+                      {/* hora_inicio somente leitura se existir */}
+                      {ordem.hora_inicio && (
+                        <div className="flex items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm">
+                          <span className="text-muted-foreground">Início:</span>
+                          <span className="font-semibold font-mono">{String(ordem.hora_inicio).slice(0, 5)}</span>
+                        </div>
+                      )}
+
+                      {/* Hora fim */}
+                      <div className="space-y-1.5">
+                        <label className="text-sm font-medium">Hora Fim</label>
+                        <div className="flex items-center justify-center gap-2">
+                          <input
+                            type="text" inputMode="numeric" maxLength={2} placeholder="HH"
+                            value={finalizHhFim} onChange={(e) => setFinalizHhFim(e.target.value)}
+                            className="w-20 rounded-md border-2 border-input bg-background py-3 text-3xl text-center font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-ring"
+                          />
+                          <span className="text-3xl font-bold text-muted-foreground">:</span>
+                          <input
+                            type="text" inputMode="numeric" maxLength={2} placeholder="MM"
+                            value={finalizMmFim} onChange={(e) => setFinalizMmFim(e.target.value)}
+                            className="w-20 rounded-md border-2 border-input bg-background py-3 text-3xl text-center font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-ring"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Registros de produção */}
+                      <div className="space-y-2">
+                        <label className="text-sm font-medium">Registro de Produção</label>
+                        {finalizProdItems.map((row, i) => (
+                          <div key={i} className="flex items-center gap-2">
+                            <input
+                              type="text" inputMode="numeric"
+                              value={row.qty}
+                              onChange={(e) => {
+                                const val = e.target.value.replace(/[^0-9]/g, '');
+                                setFinalizProdItems((prev) => prev.map((r, j) => j === i ? { ...r, qty: val } : r));
+                              }}
+                              placeholder="0"
+                              className="w-16 sm:w-14 rounded-md border border-input bg-background px-2 py-2.5 sm:py-1.5 text-base sm:text-sm text-center focus:outline-none focus:ring-2 focus:ring-ring"
+                            />
+                            <span className="text-base font-semibold text-muted-foreground shrink-0">×</span>
+                            <input
+                              type="text" inputMode="decimal"
+                              value={row.peso}
+                              onChange={(e) => {
+                                const val = e.target.value.replace(/[^0-9,]/g, '');
+                                setFinalizProdItems((prev) => prev.map((r, j) => j === i ? { ...r, peso: val } : r));
+                              }}
+                              placeholder="0,000 kg"
+                              className="flex-1 sm:flex-none sm:w-32 rounded-md border border-input bg-background px-2 py-2.5 sm:py-1.5 text-base sm:text-sm text-right focus:outline-none focus:ring-2 focus:ring-ring"
+                            />
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Observações */}
+                      <div className="space-y-1.5">
+                        <label className="text-sm font-medium">Observações da Linha</label>
+                        <textarea
+                          value={finalizObsLinha}
+                          onChange={(e) => setFinalizObsLinha(e.target.value)}
+                          rows={2}
+                          placeholder="Opcional"
+                          className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring resize-none"
+                        />
+                      </div>
+
+                      <Button
+                        className="bg-status-done hover:bg-status-done/90 text-primary-foreground w-full min-h-[44px] sm:min-h-0 sm:h-9 text-sm"
+                        onClick={concluirOrdemSecando}
+                        disabled={savingFinaliz}
+                      >
+                        {savingFinaliz && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                        <CheckCircle2 className="mr-2 h-4 w-4" />
+                        Concluir finalização
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 

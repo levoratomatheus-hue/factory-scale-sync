@@ -90,7 +90,7 @@ export default function PainelGestor({ onCriarOP }: PainelGestorProps = {}) {
     // Step 2: busca ordens ativas (para a tabela Lotes Programados)
     const { data: ordensData } = await supabase
       .from("ordens")
-      .select("id, lote, produto, quantidade, status, data_programacao, data_emissao, linha, balanca, posicao, marca")
+      .select("id, lote, produto, quantidade, status, data_programacao, data_emissao, linha, balanca, posicao, marca, finalizacao_pendente")
       .neq("status", "concluido")
       .order("data_programacao", { ascending: true })
       .order("posicao", { ascending: true, nullsFirst: false });
@@ -458,6 +458,11 @@ export default function PainelGestor({ onCriarOP }: PainelGestorProps = {}) {
                     </td>
                     <td className="px-4 py-2">
                       <StatusBadge status={op.status} />
+                      {(op as any).finalizacao_pendente && (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-400 whitespace-nowrap">
+                          Secando – a finalizar
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-2 text-right" />
                   </tr>
@@ -489,6 +494,11 @@ export default function PainelGestor({ onCriarOP }: PainelGestorProps = {}) {
                       <span>{op.quantidade} kg</span>
                       <span>·</span>
                       <StatusBadge status={op.status} />
+                      {(op as any).finalizacao_pendente && (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-400 whitespace-nowrap">
+                          Secando – a finalizar
+                        </span>
+                      )}
                     </div>
                   </div>
                   <span className="text-xs font-mono text-muted-foreground shrink-0 bg-background border rounded px-2 py-0.5">

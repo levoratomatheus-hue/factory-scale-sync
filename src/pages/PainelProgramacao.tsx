@@ -479,6 +479,11 @@ const SortableCard = memo(function SortableCard({
 
             {/* Status */}
             <StatusBadge status={ordem.status} className="text-[10px] px-1.5 py-0" />
+            {(ordem as any).finalizacao_pendente && (
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-400 whitespace-nowrap">
+                Secando – a finalizar
+              </span>
+            )}
 
             {/* Iniciada na linha — aparece assim que o operador salva o início */}
             {(ordem.status === "em_linha" || (ordem as any).linha_iniciada) && (ordem as any).hora_inicio && (
@@ -818,7 +823,7 @@ export default function PainelProgramacao() {
 
   const fetchOrdens = useCallback(async (dataSel: string, showLoading = true) => {
     if (showLoading) setLoading(true);
-    const fields = "id, produto, lote, quantidade, quantidade_real, status, posicao, linha, balanca, formula_id, tamanho_batelada, obs, obs_linha, obs_laboratorio, marca, requer_mistura, data_programacao, data_emissao, programacao_confirmada, criado_em, motivo_reprovacao, data_reprovacao, tipo_op, hora_inicio, linha_iniciada, liberada_linha";
+    const fields = "id, produto, lote, quantidade, quantidade_real, status, posicao, linha, balanca, formula_id, tamanho_batelada, obs, obs_linha, obs_laboratorio, marca, requer_mistura, data_programacao, data_emissao, programacao_confirmada, criado_em, motivo_reprovacao, data_reprovacao, tipo_op, hora_inicio, linha_iniciada, liberada_linha, finalizacao_pendente";
 
     // Round-trip 1: OPs programadas + IDs de ordens com registros nesta data + OPs reprovadas nesta data (paralelo)
     const [{ data: programadas }, { data: regsHoje }, { data: reprovadas }] = await Promise.all([
