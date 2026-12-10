@@ -197,7 +197,7 @@ const gruposGestor = [
       { id: 'reunioes_gestao' as TabGestorId, label: 'Reuniões', icon: CalendarDays },
       { id: 'consulta_formula'          as TabGestorId, label: 'Consulta por Fórmula',  icon: ClipboardList },
       { id: 'consulta_producao_produto' as TabGestorId, label: 'Consulta por Produto',   icon: Search },
-      { id: 'reunioes_operador'         as TabGestorId, label: 'Reuniões',               icon: CalendarDays },
+      { id: 'reunioes_operador'         as TabGestorId, label: 'Reuniões abertas',        icon: CalendarDays },
       { id: 'importar'                  as TabGestorId, label: 'Importar',               icon: FileUp },
       { id: 'importar_excel' as TabGestorId, label: 'Importar Excel Lab', icon: Sheet  },
     ],
@@ -1871,9 +1871,9 @@ function OperadorLayout({ nome, titulo, icon, onLogout, children }: OperadorLayo
                 </SidebarMenuItem>
                 {temReuniao && (
                   <SidebarMenuItem>
-                    <SidebarMenuButton isActive={view === 'reunioes'} tooltip="Reuniões" onClick={() => setView('reunioes')} size="sm">
+                    <SidebarMenuButton isActive={view === 'reunioes'} tooltip="Reuniões abertas" onClick={() => setView('reunioes')} size="sm">
                       <CalendarDays className="h-3.5 w-3.5 shrink-0" />
-                      <span>Reuniões</span>
+                      <span>Reuniões abertas</span>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 )}

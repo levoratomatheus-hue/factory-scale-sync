@@ -77,7 +77,7 @@ export default function ReunioesOperador() {
 
   return (
     <div className="max-w-xl mx-auto space-y-4">
-      <h1 className="text-lg font-bold flex items-center gap-2"><CalendarDays className="h-5 w-5 text-primary" /> Confirmar presença em reunião</h1>
+      <h1 className="text-lg font-bold flex items-center gap-2"><CalendarDays className="h-5 w-5 text-primary" /> Reuniões abertas</h1>
 
       <div className="space-y-2">
         {reunioes.map((r) => (

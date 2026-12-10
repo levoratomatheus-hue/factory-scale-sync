@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Loader2, Plus, CalendarDays, ChevronDown, Lock, Unlock, Trash2, Printer, Users, X } from 'lucide-react';
 
-interface Reuniao { id: string; titulo: string; pauta: string | null; data: string; status: string; criado_em: string; }
+interface Reuniao { id: string; titulo: string; pauta: string | null; data: string; status: string; criado_em: string; criado_por: string | null; }
 interface Presenca { id: string; operador_nome: string; assinatura: string | null; assinou_em: string; }
 
 export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
@@ -23,7 +23,7 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
 
   const fetchReunioes = async () => {
     const { data: d } = await (supabase as any).from('reunioes')
-      .select('id, titulo, pauta, data, status, criado_em')
+      .select('id, titulo, pauta, data, status, criado_em, criado_por')
       .order('criado_em', { ascending: false });
     setReunioes((d ?? []) as Reuniao[]);
     setLoading(false);
@@ -138,6 +138,54 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
       doc.setDrawColor(200); doc.line(14, y, 194, y); y += 5;
     }
     doc.save(`ata_${r.titulo.replace(/\s+/g, '_')}.pdf`);
+  };
+
+  const gerarPautaPDF = async (r: Reuniao) => {
+    const { jsPDF } = await import('jspdf');
+    const doc = new jsPDF();
+    let y = 15;
+
+    // Cabeçalho
+    doc.setFontSize(16); doc.text('Pauta de Reunião', 14, y); y += 8;
+    doc.setFontSize(12); doc.text(r.titulo, 14, y); y += 6;
+    doc.setFontSize(10); doc.text(`Data: ${new Date(r.data + 'T12:00:00').toLocaleDateString('pt-BR')}`, 14, y); y += 5;
+    if (r.criado_por) { doc.text(`Responsável: ${r.criado_por}`, 14, y); y += 5; }
+    y += 4;
+
+    // Itens da pauta
+    if (r.pauta) {
+      doc.setFontSize(11); doc.text('Pauta:', 14, y); y += 6;
+      doc.setFontSize(10);
+      const assuntosPDF = r.pauta.split('\n').filter(Boolean);
+      for (const assunto of assuntosPDF) {
+        if (y > 245) { doc.addPage(); y = 15; }
+        const texto = assunto.startsWith('✔ ') ? assunto.slice(2) : assunto;
+        // quadradinho vazio para marcar
+        doc.setDrawColor(80);
+        doc.rect(14, y - 3.5, 4, 4);
+        // texto do assunto
+        const linhas = doc.splitTextToSize(texto, 80);
+        doc.text(linhas, 20, y);
+        y += linhas.length * 5 + 2;
+        // linha para anotações
+        doc.setDrawColor(180);
+        doc.line(20, y, 194, y);
+        y += 8;
+      }
+    }
+
+    // Seção Observações
+    if (y > 220) { doc.addPage(); y = 15; }
+    y += 4;
+    doc.setFontSize(11); doc.text('Observações:', 14, y); y += 8;
+    doc.setDrawColor(180);
+    for (let i = 0; i < 5; i++) {
+      if (y > 270) break;
+      doc.line(14, y, 194, y);
+      y += 10;
+    }
+
+    doc.save(`pauta_${r.titulo.replace(/\s+/g, '_')}.pdf`);
   };
 
   if (loading) return <div className="flex justify-center py-10"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>;
@@ -259,7 +307,8 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <p className="text-sm font-semibold flex items-center gap-1.5"><Users className="h-4 w-4" /> Assinaturas ({lista.length})</p>
                     <div className="flex gap-2">
-                      <Button size="sm" variant="outline" onClick={() => gerarPDF(r)} disabled={lista.length === 0}><Printer className="h-3.5 w-3.5 mr-1" /> Imprimir ata</Button>
+                      <Button size="sm" variant="outline" onClick={() => gerarPautaPDF(r)}><Printer className="h-3.5 w-3.5 mr-1" /> Imprimir pauta</Button>
+                      <Button size="sm" variant="outline" onClick={() => gerarPDF(r)} disabled={r.status === 'rascunho'} title={r.status === 'rascunho' ? 'Use Imprimir pauta enquanto a reunião estiver em rascunho' : undefined}><Printer className="h-3.5 w-3.5 mr-1" /> Imprimir ata</Button>
                       <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => excluir(r)}><Trash2 className="h-3.5 w-3.5 mr-1" /> Excluir</Button>
                     </div>
                   </div>
