@@ -93,58 +93,72 @@ export function AssinaturaReuniaoPanel({
   if (loadingOp) return <div className="flex justify-center py-8"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>;
 
   return (
-    <div className="rounded-xl border">
-      {/* ── Pauta ── */}
+    <div className="flex flex-col sm:flex-row gap-4 h-full">
+
+      {/* ── Coluna esquerda: Pauta ── */}
       {assuntos.length > 0 && (
-        <div className="px-6 py-5">
-          <p className="font-bold text-base mb-3">Pauta da reunião</p>
-          <ul className="space-y-2.5">
-            {assuntos.map((a, i) => (
-              <li key={i} className="flex gap-2 items-start" style={{ fontSize: '18px', lineHeight: '1.5' }}>
-                <span className="shrink-0 mt-0.5 text-muted-foreground">–</span>
-                <span>{a}</span>
-              </li>
-            ))}
-          </ul>
+        <div className="sm:w-[55%] rounded-xl border flex flex-col min-h-0">
+          <div className="px-5 pt-4 pb-3 border-b">
+            <p className="font-semibold text-[17px] leading-tight">{reuniao.titulo}</p>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              {new Date(reuniao.data + 'T12:00:00').toLocaleDateString('pt-BR')}
+            </p>
+          </div>
+          <div className="px-5 py-3 overflow-y-auto flex-1">
+            <p className="font-semibold text-sm text-muted-foreground uppercase tracking-wide mb-2">Pauta</p>
+            <ul className="space-y-1.5">
+              {assuntos.map((a, i) => (
+                <li key={i} className="flex gap-2 items-start text-[15px] leading-snug">
+                  <span className="shrink-0 text-muted-foreground mt-px">–</span>
+                  <span>{a}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
         </div>
       )}
 
-      {/* ── Divisória ── */}
-      {assuntos.length > 0 && <hr className="border-border/50 mx-4" />}
-
-      {/* ── Área de assinatura ── */}
-      <div className="px-6 py-5 space-y-5">
-        <div className="space-y-2">
-          <label className="text-sm font-medium">Seu nome</label>
-          <Select value={operadorId} onValueChange={setOperadorId}>
-            <SelectTrigger><SelectValue placeholder="Selecione seu nome" /></SelectTrigger>
-            <SelectContent>
-              {operadores.map((o) => (
-                <SelectItem key={o.id} value={o.id} disabled={jaAssinados.has(o.id)}>
-                  {o.codigo != null ? String(o.codigo).padStart(3, '0') + ' — ' : ''}{o.nome}{o.setor ? ` — ${o.setor}` : ''}{jaAssinados.has(o.id) ? ' (já assinou)' : ''}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+      {/* ── Coluna direita: Assinatura ── */}
+      <div className={`${assuntos.length > 0 ? 'sm:w-[45%]' : 'w-full'} rounded-xl border flex flex-col`}>
+        <div className="px-5 pt-4 pb-2 border-b">
+          <p className="font-semibold text-[17px]">Assinatura</p>
         </div>
-
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <label className="text-sm font-medium">Assinatura</label>
-            <Button type="button" variant="ghost" size="sm" onClick={limpar}><Eraser className="h-4 w-4 mr-1" /> Limpar</Button>
+        <div className="px-5 py-4 flex flex-col gap-4 flex-1">
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium">Seu nome</label>
+            <Select value={operadorId} onValueChange={setOperadorId}>
+              <SelectTrigger><SelectValue placeholder="Selecione seu nome" /></SelectTrigger>
+              <SelectContent>
+                {operadores.map((o) => (
+                  <SelectItem key={o.id} value={o.id} disabled={jaAssinados.has(o.id)}>
+                    {o.codigo != null ? String(o.codigo).padStart(3, '0') + ' — ' : ''}{o.nome}{o.setor ? ` — ${o.setor}` : ''}{jaAssinados.has(o.id) ? ' (já assinou)' : ''}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
-          <canvas ref={canvasRef} width={600} height={200}
-            className="w-full h-44 rounded-lg border-2 border-border bg-white touch-none"
-            onMouseDown={start} onMouseMove={move} onMouseUp={end} onMouseLeave={end}
-            onTouchStart={start} onTouchMove={move} onTouchEnd={end} />
-          <p className="text-center text-xs text-muted-foreground">Assine aqui</p>
-        </div>
 
-        <Button onClick={confirmar} disabled={salvando} className="w-full bg-status-done hover:bg-status-done/90 text-primary-foreground">
-          {salvando ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <CheckCircle2 className="h-4 w-4 mr-2" />}
-          Confirmar presença
-        </Button>
+          <div className="space-y-1.5 flex-1 flex flex-col">
+            <label className="text-sm font-medium">Quadro de assinatura</label>
+            <canvas ref={canvasRef} width={600} height={200}
+              className="w-full flex-1 min-h-[160px] max-h-[200px] rounded-lg border bg-white touch-none"
+              onMouseDown={start} onMouseMove={move} onMouseUp={end} onMouseLeave={end}
+              onTouchStart={start} onTouchMove={move} onTouchEnd={end} />
+            <p className="text-center text-xs text-muted-foreground">Assine aqui</p>
+          </div>
+
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={limpar} className="flex-1">
+              <Eraser className="h-4 w-4 mr-1" /> Limpar
+            </Button>
+            <Button onClick={confirmar} disabled={salvando} className="flex-1 bg-status-done hover:bg-status-done/90 text-primary-foreground">
+              {salvando ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <CheckCircle2 className="h-4 w-4 mr-2" />}
+              Confirmar
+            </Button>
+          </div>
+        </div>
       </div>
+
     </div>
   );
 }
@@ -169,20 +183,31 @@ export default function ReunioesOperador() {
   if (reunioes.length === 0) return <div className="max-w-xl mx-auto text-center text-muted-foreground py-10">Nenhuma reunião aberta no momento.</div>;
 
   return (
-    <div className="max-w-xl mx-auto space-y-4">
-      <h1 className="text-lg font-bold flex items-center gap-2"><CalendarDays className="h-5 w-5 text-primary" /> Reuniões abertas</h1>
+    <div className="flex flex-col h-[calc(100vh-4rem)] max-w-5xl mx-auto gap-4">
+      <h1 className="text-lg font-bold flex items-center gap-2 shrink-0">
+        <CalendarDays className="h-5 w-5 text-primary" /> Reuniões abertas
+      </h1>
 
-      <div className="space-y-2">
-        {reunioes.map((r) => (
-          <button key={r.id} onClick={() => setReuniaoSel(r)}
-            className={`w-full text-left rounded-lg border p-3 transition-colors ${reuniaoSel?.id === r.id ? 'border-primary bg-primary/5' : 'hover:bg-accent'}`}>
-            <p className="font-semibold">{r.titulo}</p>
-            <p className="text-xs text-muted-foreground">{new Date(r.data + 'T12:00:00').toLocaleDateString('pt-BR')}</p>
+      {!reuniaoSel ? (
+        <div className="space-y-2">
+          {reunioes.map((r) => (
+            <button key={r.id} onClick={() => setReuniaoSel(r)}
+              className="w-full text-left rounded-lg border p-3 transition-colors hover:bg-accent">
+              <p className="font-semibold">{r.titulo}</p>
+              <p className="text-xs text-muted-foreground">{new Date(r.data + 'T12:00:00').toLocaleDateString('pt-BR')}</p>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="flex flex-col flex-1 min-h-0 gap-3">
+          <button onClick={() => setReuniaoSel(null)} className="self-start text-sm text-muted-foreground hover:text-foreground transition-colors">
+            ← Voltar para a lista
           </button>
-        ))}
-      </div>
-
-      {reuniaoSel && <AssinaturaReuniaoPanel reuniao={reuniaoSel} />}
+          <div className="flex-1 min-h-0">
+            <AssinaturaReuniaoPanel reuniao={reuniaoSel} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
