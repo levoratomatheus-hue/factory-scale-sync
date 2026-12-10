@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useOrdensRealtimeSubscription } from "@/hooks/useOrdensRealtime";
 import { StatusBadge } from "@/components/StatusBadge";
 import {
   Loader2,
@@ -116,29 +117,26 @@ export default function PainelGestor({ onCriarOP }: PainelGestorProps = {}) {
   const fetchAllRef = useRef(fetchAll);
   fetchAllRef.current = fetchAll;
 
-  useEffect(() => {
-    fetchAllRef.current();
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const channel = supabase
-      .channel("painel-gestor-v2")
-      .on("postgres_changes", { event: "*", schema: "public", table: "ordens" }, (payload: any) => {
-        // Pular eventos de UPDATE em OPs já concluídas que não estão na lista atual
-        if (payload.eventType === 'UPDATE') {
-          const newStatus = payload.new?.status;
-          const isInList = ordensRef.current.some((o) => o.id === payload.new?.id);
-          if (!isInList && newStatus === 'concluido') return;
-        } else if (payload.eventType === 'INSERT' && payload.new?.status === 'concluido') {
-          return;
-        }
-        if (timer) clearTimeout(timer);
-        timer = setTimeout(() => fetchAllRef.current(), 800);
-      })
-      .subscribe();
-    return () => {
-      if (timer) clearTimeout(timer);
-      supabase.removeChannel(channel);
-    };
-  }, []);
+  useEffect(() => { fetchAllRef.current(); }, []);
+
+  const gestorDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useOrdensRealtimeSubscription((payload) => {
+    if (payload.type === 'RESYNC') {
+      if (gestorDebounceRef.current) clearTimeout(gestorDebounceRef.current);
+      fetchAllRef.current();
+      return;
+    }
+    // Pular eventos de UPDATE em OPs já concluídas que não estão na lista atual
+    if (payload.eventType === 'UPDATE') {
+      const newStatus = payload.new?.status;
+      const isInList = ordensRef.current.some((o) => o.id === payload.new?.id);
+      if (!isInList && newStatus === 'concluido') return;
+    } else if (payload.eventType === 'INSERT' && payload.new?.status === 'concluido') {
+      return;
+    }
+    if (gestorDebounceRef.current) clearTimeout(gestorDebounceRef.current);
+    gestorDebounceRef.current = setTimeout(() => fetchAllRef.current(), 800);
+  });
 
   // OPs de dias anteriores ainda pendentes
   const pendentesAnteriores = useMemo(

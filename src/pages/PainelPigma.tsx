@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { useOrdensRealtimeSubscription } from '@/hooks/useOrdensRealtime';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -182,29 +183,32 @@ export default function PainelPigma({ perfilNome, papel }: Props) {
   const fetchConcluidasRef = useRef(fetchConcluidas);
   fetchConcluidasRef.current = fetchConcluidas;
 
-  // Realtime com debounce 1500 ms
+  const pigmaIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const channel = (supabase as any)
-      .channel(`pigma-realtime-${instanceId.current}`)
-      .on('postgres_changes', {
-        event: '*',
-        schema: 'public',
-        table: 'ordens',
-        filter: 'marca=eq.Pigma',
-      }, () => {
-        if (timer) clearTimeout(timer);
-        timer = setTimeout(() => {
-          fetchPendentesRef.current();
-          if (abaRef.current === 'concluidas') fetchConcluidasRef.current();
-        }, 1500);
-      })
-      .subscribe();
-    return () => {
-      if (timer) clearTimeout(timer);
-      (supabase as any).removeChannel(channel);
-    };
-  }, []);
+    pigmaIdsRef.current = new Set(ordens.map((o: any) => o.id));
+  }, [ordens]);
+
+  const pigmaDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useOrdensRealtimeSubscription(
+    (payload) => {
+      if (payload.type === 'RESYNC') {
+        if (pigmaDebounceRef.current) clearTimeout(pigmaDebounceRef.current);
+        fetchPendentesRef.current();
+        if (abaRef.current === 'concluidas') fetchConcluidasRef.current();
+        return;
+      }
+      if (pigmaDebounceRef.current) clearTimeout(pigmaDebounceRef.current);
+      pigmaDebounceRef.current = setTimeout(() => {
+        fetchPendentesRef.current();
+        if (abaRef.current === 'concluidas') fetchConcluidasRef.current();
+      }, 1500);
+    },
+    (payload) => {
+      if (payload.eventType === 'DELETE') return true;
+      const id = payload.new?.id ?? payload.old?.id;
+      return payload.new?.marca === 'Pigma' || pigmaIdsRef.current.has(id);
+    },
+  );
 
   // ── Fórmula lazy ──────────────────────────────────────────────────────────
 

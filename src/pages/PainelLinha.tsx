@@ -1,5 +1,6 @@
-import { useEffect, useState, useCallback, useMemo, memo } from "react";
+import { useEffect, useState, useCallback, useMemo, memo, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { useOrdensRealtimeSubscription } from "@/hooks/useOrdensRealtime";
 import { useFormula } from "@/hooks/useFormula";
 import { useParadasLinha, useRegistrosDiariosOrdem } from "@/hooks/useOrdens";
 import { parseObsItems, formatObsLine } from "@/lib/obsUtils";
@@ -504,21 +505,30 @@ export default function PainelLinha({ linha }: PainelLinhaProps) {
     setLoading(false);
   }, [linha]);
 
+  useEffect(() => { fetchOrdens(); }, [fetchOrdens]);
+
+  const linhaIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    fetchOrdens();
-    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-    const channel = supabase
-      .channel(`linha-${linha}-realtime`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "ordens", filter: `linha=eq.${linha}` }, () => {
-        if (debounceTimer) clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(() => fetchOrdens(), 1500);
-      })
-      .subscribe();
-    return () => {
-      if (debounceTimer) clearTimeout(debounceTimer);
-      supabase.removeChannel(channel);
-    };
-  }, [fetchOrdens]);
+    linhaIdsRef.current = new Set(ordens.map((o: any) => o.id));
+  }, [ordens]);
+
+  const linhaDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useOrdensRealtimeSubscription(
+    (payload) => {
+      if (payload.type === 'RESYNC') {
+        if (linhaDebounceRef.current) clearTimeout(linhaDebounceRef.current);
+        fetchOrdens();
+        return;
+      }
+      if (linhaDebounceRef.current) clearTimeout(linhaDebounceRef.current);
+      linhaDebounceRef.current = setTimeout(() => fetchOrdens(), 1500);
+    },
+    (payload) => {
+      if (payload.eventType === 'DELETE') return true;
+      const id = payload.new?.id ?? payload.old?.id;
+      return payload.new?.linha == linha || linhaIdsRef.current.has(id);
+    },
+  );
 
   const iniciarOrdem = useCallback(async (ordem: any) => {
     const pesando = aindaEmPesagem(ordem);

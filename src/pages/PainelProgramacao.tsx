@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef, memo } from "react";
+import { useOrdensRealtimeSubscription } from "@/hooks/useOrdensRealtime";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -912,26 +913,46 @@ export default function PainelProgramacao() {
   const fetchOrdensRef = useRef(fetchOrdens);
   fetchOrdensRef.current = fetchOrdens;
 
-  // Subscription única — escuta ordens e registros_diarios
-  // Ignora eventos irrelevantes para o dia atual antes de disparar refetch
+  // ── Realtime: ordens via canal global ────────────────────────────────────────
+  const progIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    progIdsRef.current = new Set(ordens.map((o: any) => o.id));
+  }, [ordens]);
+
+  const progDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useOrdensRealtimeSubscription(
+    (payload) => {
+      if (payload.type === 'RESYNC') {
+        if (progDebounceRef.current) clearTimeout(progDebounceRef.current);
+        fetchOrdensRef.current(dataRef.current, false);
+        return;
+      }
+      if (progDebounceRef.current) clearTimeout(progDebounceRef.current);
+      progDebounceRef.current = setTimeout(() => fetchOrdensRef.current(dataRef.current, false), 1500);
+    },
+    (payload) => {
+      if (payload.eventType === 'DELETE') return true;
+      const rec = payload.new ?? payload.old;
+      if (!rec) return true;
+      return (
+        rec.data_programacao === dataRef.current ||
+        rec.data_reprovacao  === dataRef.current ||
+        progIdsRef.current.has(rec.id)
+      );
+    },
+  );
+
+  // ── Realtime: registros_diários (canal próprio, não consolidado) ──────────────
   useEffect(() => {
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     const trigger = (payload: any) => {
       const rec = payload?.new ?? payload?.old;
-      // Se o registro não toca o dia selecionado, descarta sem refetch
-      if (rec) {
-        const relevante =
-          rec.data_programacao === dataRef.current ||
-          rec.data_reprovacao  === dataRef.current ||
-          rec.data             === dataRef.current;
-        if (!relevante) return;
-      }
+      if (rec && rec.data !== dataRef.current) return;
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => fetchOrdensRef.current(dataRef.current, false), 1500);
     };
     const channel = supabase
-      .channel('programacao-ordens')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'ordens' }, trigger)
+      .channel('programacao-registros-diarios')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'registros_diarios' }, trigger)
       .subscribe();
     return () => {

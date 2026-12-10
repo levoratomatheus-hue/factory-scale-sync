@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback, useMemo, memo } from 'react';
+import { useState, useEffect, useCallback, useMemo, memo, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { useOrdensRealtimeSubscription } from '@/hooks/useOrdensRealtime';
 import { estornarEstoqueOP, ajustarEstoqueOP, baixarEstoqueOP } from '@/lib/estoqueUtils';
 import { MarcaBadge } from '@/components/MarcaBadge';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -272,21 +273,18 @@ export default function PreProgramacao() {
     setLoading(false);
   }, []);
 
-  useEffect(() => {
-    fetchOrdens();
-    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-    const channel = supabase
-      .channel('pre-programacao-realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'ordens' }, () => {
-        if (debounceTimer) clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(() => fetchOrdens(), 800);
-      })
-      .subscribe();
-    return () => {
-      if (debounceTimer) clearTimeout(debounceTimer);
-      supabase.removeChannel(channel);
-    };
-  }, [fetchOrdens]);
+  useEffect(() => { fetchOrdens(); }, [fetchOrdens]);
+
+  const preProgDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useOrdensRealtimeSubscription((payload) => {
+    if (payload.type === 'RESYNC') {
+      if (preProgDebounceRef.current) clearTimeout(preProgDebounceRef.current);
+      fetchOrdens();
+      return;
+    }
+    if (preProgDebounceRef.current) clearTimeout(preProgDebounceRef.current);
+    preProgDebounceRef.current = setTimeout(() => fetchOrdens(), 800);
+  });
 
   const ordensFiltradas = useMemo(() => ordens.filter((o) => {
     if (!busca.trim()) return true;

@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from "react";
+import { useOrdensRealtimeSubscription } from "@/hooks/useOrdensRealtime";
 import { supabase } from "@/integrations/supabase/client";
 import { baixarEstoqueOP, verificarEstoqueOP, baixarEstoqueAcerto } from "@/lib/estoqueUtils";
 import { useAuth } from "@/hooks/useAuth";
@@ -204,27 +205,24 @@ export default function PainelLiberacao() {
     setLoading(false);
   };
 
-  useEffect(() => {
-    fetchOrdens();
-    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-    const channel = supabase
-      .channel("liberacao-realtime")
-      .on("postgres_changes", { event: "*", schema: "public", table: "ordens" }, (payload: any) => {
-        // Pular UPDATE de OPs que não estão (e não entrarão) nesta lista
-        if (payload.eventType === 'UPDATE') {
-          const newStatus = payload.new?.status;
-          const isInList = ordensRef.current.some((o: any) => o.id === payload.new?.id);
-          if (!isInList && newStatus !== 'aguardando_liberacao') return;
-        }
-        if (debounceTimer) clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(() => fetchOrdens(), 1500);
-      })
-      .subscribe();
-    return () => {
-      if (debounceTimer) clearTimeout(debounceTimer);
-      supabase.removeChannel(channel);
-    };
-  }, []);
+  useEffect(() => { fetchOrdens(); }, []);
+
+  const libDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useOrdensRealtimeSubscription((payload) => {
+    if (payload.type === 'RESYNC') {
+      if (libDebounceRef.current) clearTimeout(libDebounceRef.current);
+      fetchOrdens();
+      return;
+    }
+    // Pular UPDATE de OPs que não estão (e não entrarão) nesta lista
+    if (payload.eventType === 'UPDATE') {
+      const newStatus = payload.new?.status;
+      const isInList = ordensRef.current.some((o: any) => o.id === payload.new?.id);
+      if (!isInList && newStatus !== 'aguardando_liberacao') return;
+    }
+    if (libDebounceRef.current) clearTimeout(libDebounceRef.current);
+    libDebounceRef.current = setTimeout(() => fetchOrdens(), 1500);
+  });
 
   const salvarNovoRegistro = async () => {
     if (!novoRegOrdem) return;

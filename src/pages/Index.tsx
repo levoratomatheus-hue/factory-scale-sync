@@ -1,4 +1,5 @@
 import { useState, useCallback, useMemo, useEffect, memo, ReactNode, lazy, Suspense } from 'react';
+import { TabIsActiveCtx } from '@/hooks/useOrdensRealtime';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { supabase } from '@/integrations/supabase/client';
 import { LayoutDashboard, Scale, PlusCircle, History, FileUp, LogOut, Loader2, FlaskConical, Factory, ShieldCheck, CalendarDays, BarChart2, ChevronDown, Package, Briefcase, ClipboardList, Wrench, Settings, Home, Hammer, Sun, Moon, PauseCircle, Sheet, TestTube2, ShoppingCart, Recycle, Palette, Inbox, ArrowLeftRight, Search, Boxes, Hash, Truck, Printer } from 'lucide-react';
@@ -1541,12 +1542,16 @@ export default function Index() {
               {/* ── Keep-alive: monta na 1ª visita, permanece no DOM depois ── */}
               {mountedTabs.has('gestor') && (
                 <KeepAlive active={activeTab === 'gestor'}>
-                  <Suspense fallback={TAB_LOADING}><PainelGestor onCriarOP={handleCriarOP} /></Suspense>
+                  <TabIsActiveCtx.Provider value={activeTab === 'gestor'}>
+                    <Suspense fallback={TAB_LOADING}><PainelGestor onCriarOP={handleCriarOP} /></Suspense>
+                  </TabIsActiveCtx.Provider>
                 </KeepAlive>
               )}
               {mountedTabs.has('programacao') && (
                 <KeepAlive active={activeTab === 'programacao'}>
-                  <Suspense fallback={TAB_LOADING}><PainelProgramacao /></Suspense>
+                  <TabIsActiveCtx.Provider value={activeTab === 'programacao'}>
+                    <Suspense fallback={TAB_LOADING}><PainelProgramacao /></Suspense>
+                  </TabIsActiveCtx.Provider>
                 </KeepAlive>
               )}
               {mountedTabs.has('programacao_balanca') && (
@@ -1556,17 +1561,23 @@ export default function Index() {
               )}
               {mountedTabs.has('pre_programacao') && (
                 <KeepAlive active={activeTab === 'pre_programacao'}>
-                  <Suspense fallback={TAB_LOADING}><PreProgramacao /></Suspense>
+                  <TabIsActiveCtx.Provider value={activeTab === 'pre_programacao'}>
+                    <Suspense fallback={TAB_LOADING}><PreProgramacao /></Suspense>
+                  </TabIsActiveCtx.Provider>
                 </KeepAlive>
               )}
               {mountedTabs.has('balanca1') && (
                 <KeepAlive active={activeTab === 'balanca1'}>
-                  <Suspense fallback={TAB_LOADING}><PainelBalanca balanca={1} /></Suspense>
+                  <TabIsActiveCtx.Provider value={activeTab === 'balanca1'}>
+                    <Suspense fallback={TAB_LOADING}><PainelBalanca balanca={1} /></Suspense>
+                  </TabIsActiveCtx.Provider>
                 </KeepAlive>
               )}
               {mountedTabs.has('balanca2') && (
                 <KeepAlive active={activeTab === 'balanca2'}>
-                  <Suspense fallback={TAB_LOADING}><PainelBalanca balanca={2} /></Suspense>
+                  <TabIsActiveCtx.Provider value={activeTab === 'balanca2'}>
+                    <Suspense fallback={TAB_LOADING}><PainelBalanca balanca={2} /></Suspense>
+                  </TabIsActiveCtx.Provider>
                 </KeepAlive>
               )}
               {activeTab === 'cadastro_operadores' && (
@@ -1577,42 +1588,58 @@ export default function Index() {
               )}
               {mountedTabs.has('mistura') && (
                 <KeepAlive active={activeTab === 'mistura'}>
-                  <Suspense fallback={TAB_LOADING}><PainelMistura perfilNome={perfil.nome} /></Suspense>
+                  <TabIsActiveCtx.Provider value={activeTab === 'mistura'}>
+                    <Suspense fallback={TAB_LOADING}><PainelMistura perfilNome={perfil.nome} /></Suspense>
+                  </TabIsActiveCtx.Provider>
                 </KeepAlive>
               )}
               {mountedTabs.has('linha1') && (
                 <KeepAlive active={activeTab === 'linha1'}>
-                  <Suspense fallback={TAB_LOADING}><PainelLinha linha={1} /></Suspense>
+                  <TabIsActiveCtx.Provider value={activeTab === 'linha1'}>
+                    <Suspense fallback={TAB_LOADING}><PainelLinha linha={1} /></Suspense>
+                  </TabIsActiveCtx.Provider>
                 </KeepAlive>
               )}
               {mountedTabs.has('linha2') && (
                 <KeepAlive active={activeTab === 'linha2'}>
-                  <Suspense fallback={TAB_LOADING}><PainelLinha linha={2} /></Suspense>
+                  <TabIsActiveCtx.Provider value={activeTab === 'linha2'}>
+                    <Suspense fallback={TAB_LOADING}><PainelLinha linha={2} /></Suspense>
+                  </TabIsActiveCtx.Provider>
                 </KeepAlive>
               )}
               {mountedTabs.has('linha3') && (
                 <KeepAlive active={activeTab === 'linha3'}>
-                  <Suspense fallback={TAB_LOADING}><PainelLinha linha={3} /></Suspense>
+                  <TabIsActiveCtx.Provider value={activeTab === 'linha3'}>
+                    <Suspense fallback={TAB_LOADING}><PainelLinha linha={3} /></Suspense>
+                  </TabIsActiveCtx.Provider>
                 </KeepAlive>
               )}
               {mountedTabs.has('linha4') && (
                 <KeepAlive active={activeTab === 'linha4'}>
-                  <Suspense fallback={TAB_LOADING}><PainelLinha linha={4} /></Suspense>
+                  <TabIsActiveCtx.Provider value={activeTab === 'linha4'}>
+                    <Suspense fallback={TAB_LOADING}><PainelLinha linha={4} /></Suspense>
+                  </TabIsActiveCtx.Provider>
                 </KeepAlive>
               )}
               {mountedTabs.has('linha5') && (
                 <KeepAlive active={activeTab === 'linha5'}>
-                  <Suspense fallback={TAB_LOADING}><PainelLinha linha={5} /></Suspense>
+                  <TabIsActiveCtx.Provider value={activeTab === 'linha5'}>
+                    <Suspense fallback={TAB_LOADING}><PainelLinha linha={5} /></Suspense>
+                  </TabIsActiveCtx.Provider>
                 </KeepAlive>
               )}
               {mountedTabs.has('liberacao') && (
                 <KeepAlive active={activeTab === 'liberacao'}>
-                  <Suspense fallback={TAB_LOADING}><PainelLiberacao /></Suspense>
+                  <TabIsActiveCtx.Provider value={activeTab === 'liberacao'}>
+                    <Suspense fallback={TAB_LOADING}><PainelLiberacao /></Suspense>
+                  </TabIsActiveCtx.Provider>
                 </KeepAlive>
               )}
               {mountedTabs.has('historico') && (
                 <KeepAlive active={activeTab === 'historico'}>
-                  <Suspense fallback={TAB_LOADING}><PainelHistorico /></Suspense>
+                  <TabIsActiveCtx.Provider value={activeTab === 'historico'}>
+                    <Suspense fallback={TAB_LOADING}><PainelHistorico /></Suspense>
+                  </TabIsActiveCtx.Provider>
                 </KeepAlive>
               )}
               {activeTab === 'consulta_formula' && (
@@ -1761,16 +1788,20 @@ export default function Index() {
               )}
               {mountedTabs.has('expedicao') && (
                 <KeepAlive active={activeTab === 'expedicao'}>
-                  <Suspense fallback={TAB_LOADING}>
-                    <PainelExpedicao perfilNome={perfil.nome} papel={perfil.papel} />
-                  </Suspense>
+                  <TabIsActiveCtx.Provider value={activeTab === 'expedicao'}>
+                    <Suspense fallback={TAB_LOADING}>
+                      <PainelExpedicao perfilNome={perfil.nome} papel={perfil.papel} />
+                    </Suspense>
+                  </TabIsActiveCtx.Provider>
                 </KeepAlive>
               )}
               {mountedTabs.has('pigma') && (
                 <KeepAlive active={activeTab === 'pigma'}>
-                  <Suspense fallback={TAB_LOADING}>
-                    <PainelPigma perfilNome={perfil.nome} papel={perfil.papel} />
-                  </Suspense>
+                  <TabIsActiveCtx.Provider value={activeTab === 'pigma'}>
+                    <Suspense fallback={TAB_LOADING}>
+                      <PainelPigma perfilNome={perfil.nome} papel={perfil.papel} />
+                    </Suspense>
+                  </TabIsActiveCtx.Provider>
                 </KeepAlive>
               )}
               {activeTab === 'gerador_etiqueta' && (

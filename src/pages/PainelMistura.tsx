@@ -1,5 +1,6 @@
-import { useEffect, useState, useCallback, useMemo, memo } from "react";
+import { useEffect, useState, useCallback, useMemo, memo, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { useOrdensRealtimeSubscription } from "@/hooks/useOrdensRealtime";
 import { parseObsItems, formatObsLine } from "@/lib/obsUtils";
 import { formatKg, sortOrdens, formatDataHora, LINHAS_COM_SEPARACAO, QTD_MINIMA_SEPARACAO_KG } from "@/lib/utils";
 import { MarcaBadge } from "@/components/MarcaBadge";
@@ -480,21 +481,18 @@ export default function PainelMistura({ perfilNome = '' }: { perfilNome?: string
     setLoading(false);
   }, []);
 
-  useEffect(() => {
-    fetchOrdens();
-    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-    const channel = supabase
-      .channel("mistura-realtime")
-      .on("postgres_changes", { event: "*", schema: "public", table: "ordens" }, () => {
-        if (debounceTimer) clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(() => fetchOrdens(), 600);
-      })
-      .subscribe();
-    return () => {
-      if (debounceTimer) clearTimeout(debounceTimer);
-      supabase.removeChannel(channel);
-    };
-  }, [fetchOrdens]);
+  useEffect(() => { fetchOrdens(); }, [fetchOrdens]);
+
+  const misturaDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useOrdensRealtimeSubscription((payload) => {
+    if (payload.type === 'RESYNC') {
+      if (misturaDebounceRef.current) clearTimeout(misturaDebounceRef.current);
+      fetchOrdens();
+      return;
+    }
+    if (misturaDebounceRef.current) clearTimeout(misturaDebounceRef.current);
+    misturaDebounceRef.current = setTimeout(() => fetchOrdens(), 600);
+  });
 
   const iniciarMistura = async (ordem: any) => {
     const { error } = await supabase.from("ordens").update({ status: "em_mistura" }).eq("id", ordem.id);

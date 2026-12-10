@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { useOrdensRealtimeSubscription } from '@/hooks/useOrdensRealtime';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -144,20 +145,32 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
   const fetchBaixadasRef = useRef(fetchBaixadas);
   fetchBaixadasRef.current = fetchBaixadas;
 
+  const expIdsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const channel = (supabase as any)
-      .channel(`expedicao-realtime-${instanceId.current}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'ordens', filter: 'status=eq.concluido' }, () => {
-        if (timer) clearTimeout(timer);
-        timer = setTimeout(() => {
-          fetchPendentesRef.current();
-          if (abaRef.current === 'baixadas') fetchBaixadasRef.current();
-        }, 1500);
-      })
-      .subscribe();
-    return () => { if (timer) clearTimeout(timer); (supabase as any).removeChannel(channel); };
-  }, []);
+    expIdsRef.current = new Set(ordens.map((o: any) => o.id));
+  }, [ordens]);
+
+  const expDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useOrdensRealtimeSubscription(
+    (payload) => {
+      if (payload.type === 'RESYNC') {
+        if (expDebounceRef.current) clearTimeout(expDebounceRef.current);
+        fetchPendentesRef.current();
+        if (abaRef.current === 'baixadas') fetchBaixadasRef.current();
+        return;
+      }
+      if (expDebounceRef.current) clearTimeout(expDebounceRef.current);
+      expDebounceRef.current = setTimeout(() => {
+        fetchPendentesRef.current();
+        if (abaRef.current === 'baixadas') fetchBaixadasRef.current();
+      }, 1500);
+    },
+    (payload) => {
+      if (payload.eventType === 'DELETE') return true;
+      const id = payload.new?.id ?? payload.old?.id;
+      return payload.new?.status === 'concluido' || expIdsRef.current.has(id);
+    },
+  );
 
   // ── Ações ─────────────────────────────────────────────────────────────────
 

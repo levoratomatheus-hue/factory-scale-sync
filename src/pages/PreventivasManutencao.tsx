@@ -360,6 +360,7 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
   }
 
   async function salvarPeriodicidade(tipoId: string) {
+    if (!isGestor) return;
     const valor = parseInt(formPeri.valor);
     if (!valor || valor <= 0) { toast({ title: "Informe um intervalo valido", variant: "destructive" }); return; }
     setSaving(true);
@@ -372,6 +373,7 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
   }
 
   async function salvarChecklist() {
+    if (!isGestor) return;
     if (!dialogChecklist) return;
     if (!formChecklist.proxima) { toast({ title: "Informe a proxima data", variant: "destructive" }); return; }
     setSavingChecklist(true);
@@ -412,6 +414,7 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
   }
 
   async function salvarEquip() {
+    if (!isGestor) return;
     if (editandoEquip) {
       if (!formEquip.nome.trim()) { toast({ title: "Nome obrigatorio", variant: "destructive" }); return; }
       setSaving(true);
@@ -508,6 +511,7 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
   }
 
   async function salvarManut() {
+    if (!isGestor) return;
     if (!formManut.nome.trim()) { toast({ title: "Informe o nome da manutencao", variant: "destructive" }); return; }
     const valor = parseInt(formManut.intervalo_valor);
     if (!valor || valor <= 0) { toast({ title: "Informe um intervalo valido", variant: "destructive" }); return; }
@@ -544,6 +548,7 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
   }
 
   async function confirmarExcluirManut() {
+    if (!isGestor) return;
     if (!excluirManut) return;
     setSaving(true);
     const { error } = await (supabase as any).from("manutencoes_preventivas").delete().eq("id", excluirManut.id);
@@ -767,22 +772,24 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <div className="text-xs font-medium tabular-nums">{fmt(equip.checklist_proxima)}</div>
-                      <button
-                        onClick={() => { setDialogChecklist({ equip, modoAlterar: true }); setFormChecklist({ proxima: equip.checklist_proxima ?? "", ultima: equip.checklist_ultima ?? "" }); }}
-                        className="text-[11px] text-muted-foreground hover:text-primary underline"
-                      >
-                        Alterar
-                      </button>
+                      {isGestor && (
+                        <button
+                          onClick={() => { setDialogChecklist({ equip, modoAlterar: true }); setFormChecklist({ proxima: equip.checklist_proxima ?? "", ultima: equip.checklist_ultima ?? "" }); }}
+                          className="text-[11px] text-muted-foreground hover:text-primary underline"
+                        >
+                          Alterar
+                        </button>
+                      )}
                     </div>
                   </div>
-                ) : (
+                ) : isGestor ? (
                   <button
                     onClick={() => { setDialogChecklist({ equip, modoAlterar: false }); setFormChecklist({ proxima: "", ultima: "" }); }}
                     className="text-xs font-medium text-primary hover:underline flex items-center gap-1"
                   >
                     <Plus className="h-3.5 w-3.5" /> Definir proxima preventiva
                   </button>
-                )}
+                ) : null}
               </div>
             )}
 
@@ -813,19 +820,23 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
                         <div className={`text-xs font-semibold ${st.text}`}>{st.label}</div>
                         <div className="text-[11px] text-muted-foreground">{fmt(p.proxima_execucao)}</div>
                       </div>
-                      <div className="flex gap-0.5 opacity-60 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-                        <button onClick={() => abrirEditarManut(p)} className="p-1.5 rounded-md hover:bg-muted text-muted-foreground"><Pencil className="h-3.5 w-3.5" /></button>
-                        <button onClick={() => setExcluirManut(p)} className="p-1.5 rounded-md hover:bg-muted text-destructive"><Trash2 className="h-3.5 w-3.5" /></button>
-                      </div>
+                      {isGestor && (
+                        <div className="flex gap-0.5 opacity-60 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                          <button onClick={() => abrirEditarManut(p)} className="p-1.5 rounded-md hover:bg-muted text-muted-foreground"><Pencil className="h-3.5 w-3.5" /></button>
+                          <button onClick={() => setExcluirManut(p)} className="p-1.5 rounded-md hover:bg-muted text-destructive"><Trash2 className="h-3.5 w-3.5" /></button>
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
               })}
-              <div className="px-3.5 py-2 border-t border-border/40">
-                <button onClick={() => abrirNovaManutencao(equip.id)} className="w-full text-xs font-medium text-muted-foreground hover:text-primary border border-dashed border-border rounded-md py-1.5 transition-colors flex items-center justify-center gap-1">
-                  <Plus className="h-3.5 w-3.5" /> Adicionar manutencao
-                </button>
-              </div>
+              {isGestor && (
+                <div className="px-3.5 py-2 border-t border-border/40">
+                  <button onClick={() => abrirNovaManutencao(equip.id)} className="w-full text-xs font-medium text-muted-foreground hover:text-primary border border-dashed border-border rounded-md py-1.5 transition-colors flex items-center justify-center gap-1">
+                    <Plus className="h-3.5 w-3.5" /> Adicionar manutencao
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Checklist herdado (read-only) */}
@@ -872,9 +883,11 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
         )}
 
         {/* Botao adicionar equip */}
-        <Button variant="outline" onClick={abrirAddEquip} className="w-full border-dashed">
-          <Plus className="h-4 w-4 mr-1" /> Adicionar equipamento
-        </Button>
+        {isGestor && (
+          <Button variant="outline" onClick={abrirAddEquip} className="w-full border-dashed">
+            <Plus className="h-4 w-4 mr-1" /> Adicionar equipamento
+          </Button>
+        )}
 
         {/* Checklist do tipo (recolhivel, estado por tipo) */}
         <Collapsible

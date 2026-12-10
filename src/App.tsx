@@ -4,6 +4,7 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { OrdensRealtimeProvider } from "@/hooks/useOrdensRealtime";
 import Index from "./pages/Index.tsx";
 import NotFound from "./pages/NotFound.tsx";
 
@@ -19,6 +20,7 @@ const queryClient = new QueryClient({
 
 const App = () => (
   <ErrorBoundary label="Erro crítico na aplicação — recarregue a página">
+    <OrdensRealtimeProvider>
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <Toaster />
@@ -33,6 +35,7 @@ const App = () => (
         </BrowserRouter>
       </TooltipProvider>
     </QueryClientProvider>
+    </OrdensRealtimeProvider>
   </ErrorBoundary>
 );
 

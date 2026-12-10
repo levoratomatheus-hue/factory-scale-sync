@@ -1,12 +1,12 @@
 import { useEffect, useState, useCallback, useRef, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { useOrdensRealtimeSubscription } from "./useOrdensRealtime";
 import { format } from "date-fns";
 
 export function useOrdens(date?: string) {
   const [ordens, setOrdens] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const today = useMemo(() => date || format(new Date(), 'yyyy-MM-dd'), [date]);
-  const instanceId = useRef(`${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
   const fetchOrdens = useCallback(async () => {
     let query = supabase.from("ordens").select("id, produto, lote, quantidade, status, posicao, posicao_balanca, balanca, linha, obs, marca, requer_mistura, orientacoes, formula_id, tamanho_batelada, data_programacao, hora_inicio, hora_fim, obs_linha, motivo_reprovacao, data_reprovacao, quantidade_real, temperaturas, bateladas_feitas, obs_pausa, eh_acerto, liberada_linha, linha_iniciada").order("posicao", { ascending: true, nullsFirst: false }).limit(500);
@@ -27,20 +27,18 @@ export function useOrdens(date?: string) {
 
   useEffect(() => {
     fetchOrdensRef.current();
-    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-    const channelName = `ordens-realtime-${date ?? "all"}-${instanceId.current}`;
-    const channel = supabase
-      .channel(channelName)
-      .on("postgres_changes", { event: "*", schema: "public", table: "ordens" }, () => {
-        if (debounceTimer) clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(() => fetchOrdensRef.current(), 1500);
-      })
-      .subscribe();
-    return () => {
-      if (debounceTimer) clearTimeout(debounceTimer);
-      supabase.removeChannel(channel);
-    };
   }, [date]);
+
+  const ordensDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useOrdensRealtimeSubscription((payload) => {
+    if (payload.type === 'RESYNC') {
+      if (ordensDebounceRef.current) clearTimeout(ordensDebounceRef.current);
+      fetchOrdensRef.current();
+      return;
+    }
+    if (ordensDebounceRef.current) clearTimeout(ordensDebounceRef.current);
+    ordensDebounceRef.current = setTimeout(() => fetchOrdensRef.current(), 1500);
+  });
 
   // Called when weighing is done — next status depends on requer_mistura flag
   const concluirOrdem = useCallback(async (ordemId: string): Promise<string | null> => {
@@ -137,19 +135,18 @@ export function useHistorico(dataInicio?: string, dataFim?: string) {
 
   useEffect(() => {
     fetchHistoricoRef.current();
-    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-    const channel = supabase
-      .channel(`historico-realtime-${dataInicio ?? "all"}-${dataFim ?? ""}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "ordens" }, () => {
-        if (debounceTimer) clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(() => fetchHistoricoRef.current(), 1500);
-      })
-      .subscribe();
-    return () => {
-      if (debounceTimer) clearTimeout(debounceTimer);
-      supabase.removeChannel(channel);
-    };
   }, [dataInicio, dataFim]);
+
+  const histDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useOrdensRealtimeSubscription((payload) => {
+    if (payload.type === 'RESYNC') {
+      if (histDebounceRef.current) clearTimeout(histDebounceRef.current);
+      fetchHistoricoRef.current();
+      return;
+    }
+    if (histDebounceRef.current) clearTimeout(histDebounceRef.current);
+    histDebounceRef.current = setTimeout(() => fetchHistoricoRef.current(), 1500);
+  });
 
   return { ordens, loading };
 }
