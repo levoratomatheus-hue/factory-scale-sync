@@ -57,7 +57,7 @@ export default function PainelBalanca({ balanca }: PainelBalancaProps) {
   const [atualizando, setAtualizando] = useState(false);
   const handleAtualizar = async () => { setAtualizando(true); await fetchOrdens(); setAtualizando(false); };
 
-  const [operadores, setOperadores] = useState<{ id: string; nome: string }[]>([]);
+  const [operadores, setOperadores] = useState<{ id: string; nome: string; codigo: number | null }[]>([]);
   const [ordemParaIniciar, setOrdemParaIniciar] = useState<any>(null);
   const [operadorSelecionadoId, setOperadorSelecionadoId] = useState("");
   const [iniciandoPesagem, setIniciandoPesagem] = useState(false);
@@ -73,7 +73,7 @@ export default function PainelBalanca({ balanca }: PainelBalancaProps) {
   useEffect(() => {
     (supabase as any)
       .from("operadores")
-      .select("id, nome")
+      .select("id, nome, codigo")
       .eq("ativo", true)
       .eq("setor", "Pesagem")
       .order("nome")
@@ -917,7 +917,7 @@ export default function PainelBalanca({ balanca }: PainelBalancaProps) {
               </SelectTrigger>
               <SelectContent>
                 {operadores.map((op) => (
-                  <SelectItem key={op.id} value={op.id}>{op.nome}</SelectItem>
+                  <SelectItem key={op.id} value={op.id}>{op.codigo != null ? String(op.codigo).padStart(3, '0') + ' — ' : ''}{op.nome}</SelectItem>
                 ))}
               </SelectContent>
             </Select>

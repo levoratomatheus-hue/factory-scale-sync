@@ -65,6 +65,7 @@ interface OrdemInfo {
 interface Operador {
   id: string;
   nome: string;
+  codigo: number | null;
 }
 
 interface MetricaGrupo {
@@ -205,7 +206,7 @@ function SessaoDialog({ titulo, open, onClose, form, onChange, onSalvar, salvand
               </SelectTrigger>
               <SelectContent>
                 {operadores.map((op) => (
-                  <SelectItem key={op.id} value={op.id}>{op.nome}</SelectItem>
+                  <SelectItem key={op.id} value={op.id}>{op.codigo != null ? String(op.codigo).padStart(3, '0') + ' — ' : ''}{op.nome}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -287,6 +288,7 @@ interface CardOPProps {
 
 function CardOP({ grupo, onApagar, onEditar, onAdicionarManual, onConcluir, operadores, ordemInfo }: CardOPProps) {
   const [open, setOpen] = useState(false);
+  const opMap = useMemo(() => new Map(operadores.map((o) => [o.id, o])), [operadores]);
 
   // Apagar
   const [sessaoParaApagar, setSessaoParaApagar] = useState<string | null>(null);
@@ -449,7 +451,7 @@ function CardOP({ grupo, onApagar, onEditar, onAdicionarManual, onConcluir, oper
                     const { label, cls } = fmtMotivo(s.motivo_fim);
                     return (
                       <tr key={s.id} className="border-t border-black/5 dark:border-white/10">
-                        <td className="px-3 py-2">{s.operador_nome ?? '—'}</td>
+                        <td className="px-3 py-2">{s.operador_id && opMap.has(s.operador_id) ? `${String(opMap.get(s.operador_id)!.codigo ?? 0).padStart(3, '0')} — ${s.operador_nome ?? opMap.get(s.operador_id)!.nome}` : (s.operador_nome ?? '—')}</td>
                         <td className="px-3 py-2 whitespace-nowrap">{fmtHora(s.inicio)}</td>
                         <td className="px-3 py-2 whitespace-nowrap">{s.fim ? fmtHora(s.fim) : '—'}</td>
                         <td className="px-3 py-2 whitespace-nowrap hidden sm:table-cell text-muted-foreground">{fmtDuracaoSessao(s.inicio, s.fim)}</td>
@@ -835,7 +837,7 @@ export default function HistoricoBalancas() {
   useEffect(() => {
     (supabase as any)
       .from('operadores')
-      .select('id, nome')
+      .select('id, nome, codigo')
       .eq('ativo', true)
       .order('nome')
       .then(({ data }: any) => setOperadores(data ?? []));

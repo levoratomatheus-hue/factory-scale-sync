@@ -6,13 +6,20 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Loader2, CheckCircle2, Eraser, CalendarDays } from 'lucide-react';
 
 interface Reuniao { id: string; titulo: string; pauta: string | null; data: string; }
-interface Operador { id: string; nome: string; setor: string | null; }
+interface Operador { id: string; nome: string; setor: string | null; codigo: number | null; }
 
-export default function ReunioesOperador() {
-  const [reunioes, setReunioes] = useState<Reuniao[]>([]);
+// ── Formulário de assinatura reutilizável ──────────────────────────────────────
+// modoTeste=true: não grava em reuniao_presencas nem carrega jaAssinados
+
+export function AssinaturaReuniaoPanel({
+  reuniao,
+  modoTeste = false,
+}: {
+  reuniao: { id: string; titulo: string; pauta: string | null; data: string };
+  modoTeste?: boolean;
+}) {
   const [operadores, setOperadores] = useState<Operador[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [reuniaoSel, setReuniaoSel] = useState<Reuniao | null>(null);
+  const [loadingOp, setLoadingOp] = useState(true);
   const [operadorId, setOperadorId] = useState('');
   const [jaAssinados, setJaAssinados] = useState<Set<string>>(new Set());
   const [salvando, setSalvando] = useState(false);
@@ -22,22 +29,22 @@ export default function ReunioesOperador() {
   const temTraco = useRef(false);
 
   useEffect(() => {
-    (async () => {
-      const [r, o] = await Promise.all([
-        (supabase as any).from('reunioes').select('id, titulo, pauta, data').eq('status', 'aberta').order('data', { ascending: false }),
-        (supabase as any).from('operadores').select('id, nome, setor').eq('ativo', true).order('nome'),
-      ]);
-      setReunioes((r.data ?? []) as Reuniao[]);
-      setOperadores((o.data ?? []) as Operador[]);
-      setLoading(false);
-    })();
+    (supabase as any)
+      .from('operadores')
+      .select('id, nome, setor, codigo')
+      .eq('ativo', true)
+      .order('nome')
+      .then(({ data }: any) => { setOperadores(data ?? []); setLoadingOp(false); });
   }, []);
 
   useEffect(() => {
-    if (!reuniaoSel) { setJaAssinados(new Set()); return; }
-    (supabase as any).from('reuniao_presencas').select('operador_id').eq('reuniao_id', reuniaoSel.id)
+    if (modoTeste) { setJaAssinados(new Set()); return; }
+    (supabase as any)
+      .from('reuniao_presencas')
+      .select('operador_id')
+      .eq('reuniao_id', reuniao.id)
       .then(({ data }: any) => setJaAssinados(new Set((data ?? []).map((p: any) => p.operador_id))));
-  }, [reuniaoSel]);
+  }, [reuniao.id, modoTeste]);
 
   const pos = (e: any) => {
     const c = canvasRef.current!; const rect = c.getBoundingClientRect();
@@ -50,14 +57,21 @@ export default function ReunioesOperador() {
   const limpar = () => { const c = canvasRef.current!; c.getContext('2d')!.clearRect(0, 0, c.width, c.height); temTraco.current = false; };
 
   const confirmar = async () => {
-    if (!reuniaoSel) { toast({ title: 'Selecione a reunião', variant: 'destructive' }); return; }
     if (!operadorId) { toast({ title: 'Selecione seu nome', variant: 'destructive' }); return; }
     if (!temTraco.current) { toast({ title: 'Assine no quadro antes de confirmar', variant: 'destructive' }); return; }
     const op = operadores.find((o) => o.id === operadorId);
+
+    if (modoTeste) {
+      toast({ title: 'Presença confirmada!', description: `${op?.nome} — ${reuniao.titulo}` });
+      setOperadorId('');
+      limpar();
+      return;
+    }
+
     const assinatura = canvasRef.current!.toDataURL('image/png');
     setSalvando(true);
     const { error } = await (supabase as any).from('reuniao_presencas').insert({
-      reuniao_id: reuniaoSel.id, operador_id: operadorId, operador_nome: op?.nome ?? '', assinatura,
+      reuniao_id: reuniao.id, operador_id: operadorId, operador_nome: op?.nome ?? '', assinatura,
     });
     setSalvando(false);
     if (error) {
@@ -66,11 +80,90 @@ export default function ReunioesOperador() {
       if (dup) setJaAssinados((prev) => new Set([...prev, operadorId]));
       return;
     }
-    toast({ title: 'Presença confirmada!', description: `${op?.nome} — ${reuniaoSel.titulo}` });
+    toast({ title: 'Presença confirmada!', description: `${op?.nome} — ${reuniao.titulo}` });
     setJaAssinados((prev) => new Set([...prev, operadorId]));
     setOperadorId('');
     limpar();
   };
+
+  const assuntos = reuniao.pauta
+    ? reuniao.pauta.split('\n').map((l) => l.replace(/^✔\s*/, '').trim()).filter(Boolean)
+    : [];
+
+  if (loadingOp) return <div className="flex justify-center py-8"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>;
+
+  return (
+    <div className="rounded-xl border">
+      {/* ── Pauta ── */}
+      {assuntos.length > 0 && (
+        <div className="px-6 py-5">
+          <p className="font-bold text-base mb-3">Pauta da reunião</p>
+          <ul className="space-y-2.5">
+            {assuntos.map((a, i) => (
+              <li key={i} className="flex gap-2 items-start" style={{ fontSize: '18px', lineHeight: '1.5' }}>
+                <span className="shrink-0 mt-0.5 text-muted-foreground">–</span>
+                <span>{a}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* ── Divisória ── */}
+      {assuntos.length > 0 && <hr className="border-border/50 mx-4" />}
+
+      {/* ── Área de assinatura ── */}
+      <div className="px-6 py-5 space-y-5">
+        <div className="space-y-2">
+          <label className="text-sm font-medium">Seu nome</label>
+          <Select value={operadorId} onValueChange={setOperadorId}>
+            <SelectTrigger><SelectValue placeholder="Selecione seu nome" /></SelectTrigger>
+            <SelectContent>
+              {operadores.map((o) => (
+                <SelectItem key={o.id} value={o.id} disabled={jaAssinados.has(o.id)}>
+                  {o.codigo != null ? String(o.codigo).padStart(3, '0') + ' — ' : ''}{o.nome}{o.setor ? ` — ${o.setor}` : ''}{jaAssinados.has(o.id) ? ' (já assinou)' : ''}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <label className="text-sm font-medium">Assinatura</label>
+            <Button type="button" variant="ghost" size="sm" onClick={limpar}><Eraser className="h-4 w-4 mr-1" /> Limpar</Button>
+          </div>
+          <canvas ref={canvasRef} width={600} height={200}
+            className="w-full h-44 rounded-lg border-2 border-border bg-white touch-none"
+            onMouseDown={start} onMouseMove={move} onMouseUp={end} onMouseLeave={end}
+            onTouchStart={start} onTouchMove={move} onTouchEnd={end} />
+          <p className="text-center text-xs text-muted-foreground">Assine aqui</p>
+        </div>
+
+        <Button onClick={confirmar} disabled={salvando} className="w-full bg-status-done hover:bg-status-done/90 text-primary-foreground">
+          {salvando ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <CheckCircle2 className="h-4 w-4 mr-2" />}
+          Confirmar presença
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+// ── Tela do totem ──────────────────────────────────────────────────────────────
+
+export default function ReunioesOperador() {
+  const [reunioes, setReunioes] = useState<Reuniao[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [reuniaoSel, setReuniaoSel] = useState<Reuniao | null>(null);
+
+  useEffect(() => {
+    (supabase as any)
+      .from('reunioes')
+      .select('id, titulo, pauta, data')
+      .eq('status', 'aberta')
+      .order('data', { ascending: false })
+      .then(({ data }: any) => { setReunioes(data ?? []); setLoading(false); });
+  }, []);
 
   if (loading) return <div className="flex justify-center py-10"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>;
   if (reunioes.length === 0) return <div className="max-w-xl mx-auto text-center text-muted-foreground py-10">Nenhuma reunião aberta no momento.</div>;
@@ -89,44 +182,7 @@ export default function ReunioesOperador() {
         ))}
       </div>
 
-      {reuniaoSel && (
-        <div className="rounded-xl border p-4 space-y-4">
-          {reuniaoSel.pauta && (
-            <div className="rounded-md bg-muted/50 p-3">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">Pauta</p>
-              <p className="text-sm whitespace-pre-wrap">{reuniaoSel.pauta}</p>
-            </div>
-          )}
-          <div className="space-y-1.5">
-            <label className="text-sm font-medium">Seu nome</label>
-            <Select value={operadorId} onValueChange={setOperadorId}>
-              <SelectTrigger><SelectValue placeholder="Selecione seu nome" /></SelectTrigger>
-              <SelectContent>
-                {operadores.map((o) => (
-                  <SelectItem key={o.id} value={o.id} disabled={jaAssinados.has(o.id)}>
-                    {o.nome}{o.setor ? ` — ${o.setor}` : ''}{jaAssinados.has(o.id) ? ' (já assinou)' : ''}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label className="text-sm font-medium">Assinatura</label>
-              <Button type="button" variant="ghost" size="sm" onClick={limpar}><Eraser className="h-4 w-4 mr-1" /> Limpar</Button>
-            </div>
-            <canvas ref={canvasRef} width={600} height={200}
-              className="w-full h-40 rounded-md border bg-white touch-none"
-              onMouseDown={start} onMouseMove={move} onMouseUp={end} onMouseLeave={end}
-              onTouchStart={start} onTouchMove={move} onTouchEnd={end} />
-            <p className="text-xs text-muted-foreground">Assine com o dedo no quadro acima.</p>
-          </div>
-          <Button onClick={confirmar} disabled={salvando} className="w-full bg-status-done hover:bg-status-done/90 text-primary-foreground">
-            {salvando ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <CheckCircle2 className="h-4 w-4 mr-2" />}
-            Confirmar presença
-          </Button>
-        </div>
-      )}
+      {reuniaoSel && <AssinaturaReuniaoPanel reuniao={reuniaoSel} />}
     </div>
   );
 }

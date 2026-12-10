@@ -4,10 +4,12 @@ import { toast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Loader2, Plus, CalendarDays, ChevronDown, Lock, Unlock, Trash2, Printer, Users, X } from 'lucide-react';
+import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { Loader2, Plus, CalendarDays, ChevronDown, Lock, Unlock, Trash2, Printer, Users, X, Eye } from 'lucide-react';
+import { AssinaturaReuniaoPanel } from './ReunioesOperador';
 
 interface Reuniao { id: string; titulo: string; pauta: string | null; data: string; status: string; criado_em: string; criado_por: string | null; }
-interface Presenca { id: string; operador_nome: string; assinatura: string | null; assinou_em: string; }
+interface Presenca { id: string; operador_id: string | null; operador_nome: string; assinatura: string | null; assinou_em: string; }
 
 export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
   const [reunioes, setReunioes] = useState<Reuniao[]>([]);
@@ -20,6 +22,8 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
   const [expandId, setExpandId] = useState<string | null>(null);
   const [presencas, setPresencas] = useState<Record<string, Presenca[]>>({});
   const [loadingPres, setLoadingPres] = useState(false);
+  const [opCodigoMap, setOpCodigoMap] = useState<Map<string, number | null>>(new Map());
+  const [testeReuniao, setTesteReuniao] = useState<Reuniao | null>(null);
 
   const fetchReunioes = async () => {
     const { data: d } = await (supabase as any).from('reunioes')
@@ -28,7 +32,12 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
     setReunioes((d ?? []) as Reuniao[]);
     setLoading(false);
   };
-  useEffect(() => { fetchReunioes(); }, []);
+  useEffect(() => {
+    fetchReunioes();
+    (supabase as any).from('operadores').select('id, codigo').then(({ data }: any) => {
+      setOpCodigoMap(new Map((data ?? []).map((o: any) => [o.id, o.codigo ?? null])));
+    });
+  }, []);
 
   const limparForm = () => {
     setEditandoId(null);
@@ -91,7 +100,7 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
     if (!presencas[r.id]) {
       setLoadingPres(true);
       const { data: d } = await (supabase as any).from('reuniao_presencas')
-        .select('id, operador_nome, assinatura, assinou_em')
+        .select('id, operador_id, operador_nome, assinatura, assinou_em')
         .eq('reuniao_id', r.id).order('assinou_em', { ascending: true });
       setPresencas((prev) => ({ ...prev, [r.id]: (d ?? []) as Presenca[] }));
       setLoadingPres(false);
@@ -132,7 +141,8 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
     doc.setFontSize(10);
     for (const p of lista) {
       if (y > 255) { doc.addPage(); y = 15; }
-      doc.text(`${p.operador_nome}  —  ${new Date(p.assinou_em).toLocaleString('pt-BR')}`, 14, y); y += 2;
+      const codigoStr = p.operador_id && opCodigoMap.has(p.operador_id) ? `${String(opCodigoMap.get(p.operador_id) ?? 0).padStart(3, '0')} — ` : '';
+      doc.text(`${codigoStr}${p.operador_nome}  —  ${new Date(p.assinou_em).toLocaleString('pt-BR')}`, 14, y); y += 2;
       if (p.assinatura) { try { doc.addImage(p.assinatura, 'PNG', 14, y, 55, 20); } catch {} y += 24; }
       else { y += 6; }
       doc.setDrawColor(200); doc.line(14, y, 194, y); y += 5;
@@ -261,6 +271,29 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
         </div>
       </div>
 
+      {/* Dialog modo teste */}
+      <Dialog open={testeReuniao !== null} onOpenChange={(o) => { if (!o) setTesteReuniao(null); }}>
+        <DialogContent className="max-w-xl w-full flex flex-col p-0 gap-0 overflow-hidden max-h-[95vh]">
+          <div className="sticky top-0 z-10 bg-yellow-100 border-b border-yellow-300 text-yellow-800 px-4 py-2.5 text-sm font-medium flex items-center justify-between gap-3">
+            <span>⚠ MODO TESTE — nada será salvo e a reunião não aparece para os operadores.</span>
+            <Button size="sm" variant="ghost" className="shrink-0 text-yellow-800 hover:bg-yellow-200" onClick={() => setTesteReuniao(null)}>
+              <X className="h-4 w-4 mr-1" /> Sair do teste
+            </Button>
+          </div>
+          <div className="overflow-y-auto p-4 space-y-3">
+            {testeReuniao && (
+              <>
+                <div>
+                  <p className="font-semibold">{testeReuniao.titulo}</p>
+                  <p className="text-xs text-muted-foreground">{new Date(testeReuniao.data + 'T12:00:00').toLocaleDateString('pt-BR')}</p>
+                </div>
+                <AssinaturaReuniaoPanel reuniao={testeReuniao} modoTeste />
+              </>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
       <div className="space-y-2">
         {reunioes.length === 0 && <p className="text-sm text-muted-foreground text-center py-6">Nenhuma reunião ainda.</p>}
         {reunioes.map((r) => {
@@ -284,6 +317,9 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
                 {r.status === 'rascunho' && (
                   <Button size="sm" variant="ghost" onClick={() => editar(r)}>Editar</Button>
                 )}
+                <Button size="sm" variant="ghost" className="text-muted-foreground hover:text-foreground" onClick={() => setTesteReuniao(r)}>
+                  <Eye className="h-3.5 w-3.5 mr-1" /> Testar
+                </Button>
                 <Button size="sm" variant="outline" onClick={() => toggleStatus(r)}>
                   {aberta
                     ? <><Lock className="h-3.5 w-3.5 mr-1" /> Fechar</>
@@ -321,7 +357,7 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
                       {lista.map((p) => (
                         <div key={p.id} className="rounded-md border bg-card p-2">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-medium">{p.operador_nome}</span>
+                            <span className="text-sm font-medium">{p.operador_id && opCodigoMap.has(p.operador_id) ? `${String(opCodigoMap.get(p.operador_id) ?? 0).padStart(3, '0')} — ` : ''}{p.operador_nome}</span>
                             <span className="text-[10px] text-muted-foreground">{new Date(p.assinou_em).toLocaleString('pt-BR')}</span>
                           </div>
                           {p.assinatura && <img src={p.assinatura} alt="assinatura" className="mt-1 h-16 w-full object-contain bg-white rounded border" />}
