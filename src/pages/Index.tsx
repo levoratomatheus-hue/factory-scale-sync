@@ -2,7 +2,7 @@ import { useState, useCallback, useMemo, useEffect, memo, ReactNode, lazy, Suspe
 import { TabIsActiveCtx } from '@/hooks/useOrdensRealtime';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { supabase } from '@/integrations/supabase/client';
-import { LayoutDashboard, Scale, PlusCircle, History, FileUp, LogOut, Loader2, FlaskConical, Factory, ShieldCheck, CalendarDays, BarChart2, ChevronDown, Package, Briefcase, ClipboardList, Wrench, Settings, Home, Hammer, Sun, Moon, PauseCircle, Sheet, TestTube2, ShoppingCart, Recycle, Palette, Inbox, ArrowLeftRight, Search, Boxes, Hash, Truck, Printer } from 'lucide-react';
+import { LayoutDashboard, Scale, PlusCircle, History, FileUp, LogOut, Loader2, FlaskConical, Factory, ShieldCheck, CalendarDays, BarChart2, ChevronDown, Package, Briefcase, ClipboardList, Wrench, Settings, Home, Hammer, Sun, Moon, PauseCircle, Sheet, TestTube2, ShoppingCart, Recycle, Palette, Inbox, ArrowLeftRight, Search, Boxes, Hash, Truck, Printer, Users } from 'lucide-react';
 import Login from './Login';
 
 // Recarrega uma vez se um chunk JS não existir mais no servidor após deploy.
@@ -138,7 +138,6 @@ const gruposGestor = [
     items: [
       { id: 'balanca1'            as TabGestorId, label: 'Balança 1',         icon: Scale },
       { id: 'balanca2'            as TabGestorId, label: 'Balança 2',         icon: Scale },
-      { id: 'cadastro_operadores' as TabGestorId, label: 'Operadores',         icon: Scale },
       { id: 'historico_balancas'  as TabGestorId, label: 'Histórico',          icon: Scale },
     ],
   },
@@ -193,8 +192,9 @@ const gruposGestor = [
       { id: 'programacao'         as TabGestorId, label: 'Programação',           icon: CalendarDays },
       { id: 'programacao_balanca' as TabGestorId, label: 'Programação Balanças',  icon: CalendarDays },
       { id: 'criar'               as TabGestorId, label: 'Nova Ordem',            icon: PlusCircle },
-      { id: 'historico'   as TabGestorId, label: 'Histórico',        icon: History },
-      { id: 'reunioes_gestao' as TabGestorId, label: 'Reuniões', icon: CalendarDays },
+      { id: 'historico'           as TabGestorId, label: 'Histórico',             icon: History },
+      { id: 'cadastro_operadores' as TabGestorId, label: 'Operadores',            icon: Users },
+      { id: 'reunioes_gestao'     as TabGestorId, label: 'Reuniões',              icon: CalendarDays },
       { id: 'consulta_formula'          as TabGestorId, label: 'Consulta por Fórmula',  icon: ClipboardList },
       { id: 'consulta_producao_produto' as TabGestorId, label: 'Consulta por Produto',   icon: Search },
       { id: 'reunioes_operador'         as TabGestorId, label: 'Reuniões abertas',        icon: CalendarDays },

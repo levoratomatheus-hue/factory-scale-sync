@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Loader2, CheckCircle2, Eraser, CalendarDays } from 'lucide-react';
 
 interface Reuniao { id: string; titulo: string; pauta: string | null; data: string; }
-interface Operador { id: string; nome: string; }
+interface Operador { id: string; nome: string; setor: string | null; }
 
 export default function ReunioesOperador() {
   const [reunioes, setReunioes] = useState<Reuniao[]>([]);
@@ -25,7 +25,7 @@ export default function ReunioesOperador() {
     (async () => {
       const [r, o] = await Promise.all([
         (supabase as any).from('reunioes').select('id, titulo, pauta, data').eq('status', 'aberta').order('data', { ascending: false }),
-        (supabase as any).from('operadores').select('id, nome').eq('ativo', true).order('nome'),
+        (supabase as any).from('operadores').select('id, nome, setor').eq('ativo', true).order('nome'),
       ]);
       setReunioes((r.data ?? []) as Reuniao[]);
       setOperadores((o.data ?? []) as Operador[]);
@@ -104,7 +104,7 @@ export default function ReunioesOperador() {
               <SelectContent>
                 {operadores.map((o) => (
                   <SelectItem key={o.id} value={o.id} disabled={jaAssinados.has(o.id)}>
-                    {o.nome}{jaAssinados.has(o.id) ? ' (já assinou)' : ''}
+                    {o.nome}{o.setor ? ` — ${o.setor}` : ''}{jaAssinados.has(o.id) ? ' (já assinou)' : ''}
                   </SelectItem>
                 ))}
               </SelectContent>

@@ -75,6 +75,7 @@ export default function PainelBalanca({ balanca }: PainelBalancaProps) {
       .from("operadores")
       .select("id, nome")
       .eq("ativo", true)
+      .eq("setor", "Pesagem")
       .order("nome")
       .then(({ data }: any) => setOperadores(data ?? []));
   }, []);
