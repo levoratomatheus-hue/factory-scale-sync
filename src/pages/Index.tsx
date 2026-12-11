@@ -403,7 +403,7 @@ export default function Index() {
     () => activeTab && KEEP_ALIVE_TABS.has(activeTab) ? new Set([activeTab]) : new Set(),
   );
 
-  const temReuniaoCompras = useTemReuniaoAberta(perfil?.papel === 'compras' || perfil?.papel === 'desenvolvimento');
+  const temReuniaoCompras = useTemReuniaoAberta(perfil?.papel === 'compras' || perfil?.papel === 'desenvolvimento' || perfil?.papel === 'tecnico');
   useEffect(() => {
     if (!temReuniaoCompras && activeTab === 'reunioes_operador') goToTab(null);
   }, [temReuniaoCompras, activeTab, goToTab]);
@@ -543,6 +543,19 @@ export default function Index() {
                       <span>Ferramentas</span>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
+                  {temReuniaoCompras && (
+                    <SidebarMenuItem>
+                      <SidebarMenuButton
+                        isActive={activeTab === 'reunioes_operador'}
+                        tooltip="Reuniões"
+                        onClick={() => goToTab('reunioes_operador')}
+                        size="sm"
+                      >
+                        <CalendarDays className="h-3.5 w-3.5 shrink-0" />
+                        <span>Reuniões</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  )}
                 </SidebarMenu>
               </SidebarGroupContent>
             </SidebarGroup>
@@ -578,6 +591,8 @@ export default function Index() {
                   ? <FerramentasManutencao papel={perfil.papel} perfilNome={perfil.nome} />
                   : activeTab === 'preventivas_manutencao'
                   ? <PreventivasManutencao isGestor={perfil.papel === 'gestor'} />
+                  : activeTab === 'reunioes_operador'
+                  ? <ReunioesOperador />
                   : <PainelManutencao papel={perfil.papel} perfilId={perfil.id} perfilNome={perfil.nome} />}
               </Suspense>
             </ErrorBoundary>
