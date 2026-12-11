@@ -10,7 +10,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
-const SETORES = ['Pesagem', 'Operadores de Linha', 'Mistura', 'Laboratório', 'Qualidade'] as const;
+const SETORES = ['Pesagem', 'Operadores de Linha', 'Mistura', 'Laboratório', 'Qualidade', 'Gestor da Produção'] as const;
 type Setor = typeof SETORES[number];
 
 interface Operador {

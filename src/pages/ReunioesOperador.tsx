@@ -33,8 +33,17 @@ export function AssinaturaReuniaoPanel({
       .from('operadores')
       .select('id, nome, setor, codigo')
       .eq('ativo', true)
-      .order('nome')
-      .then(({ data }: any) => { setOperadores(data ?? []); setLoadingOp(false); });
+      .order('codigo', { ascending: true })
+      .then(({ data }: any) => {
+        const sorted = (data ?? []).slice().sort((a: Operador, b: Operador) => {
+          if (a.codigo == null && b.codigo == null) return 0;
+          if (a.codigo == null) return 1;
+          if (b.codigo == null) return -1;
+          return a.codigo - b.codigo;
+        });
+        setOperadores(sorted);
+        setLoadingOp(false);
+      });
   }, []);
 
   useEffect(() => {
@@ -119,7 +128,7 @@ export function AssinaturaReuniaoPanel({
             <SelectContent>
               {operadores.map((o) => (
                 <SelectItem key={o.id} value={o.id} disabled={jaAssinados.has(o.id)}>
-                  {o.codigo != null ? String(o.codigo).padStart(3, '0') + ' — ' : ''}{o.nome}{o.setor ? ` — ${o.setor}` : ''}{jaAssinados.has(o.id) ? ' (já assinou)' : ''}
+                  {o.nome}{o.codigo != null ? ' — ' + String(o.codigo).padStart(3, '0') : ''}{jaAssinados.has(o.id) ? ' (já assinou)' : ''}
                 </SelectItem>
               ))}
             </SelectContent>
