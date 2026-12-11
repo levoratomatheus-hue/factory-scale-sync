@@ -83,6 +83,7 @@ const PainelPigma                   = lazyWithRetry(() => import('./PainelPigma'
 const GeradorEtiqueta               = lazyWithRetry(() => import('./GeradorEtiqueta'));
 import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/hooks/useTheme';
+import { useTemReuniaoAberta } from '@/hooks/useTemReuniaoAberta';
 import { AlertaRelatorioMP } from '@/components/AlertaRelatorioMP';
 import { cn } from '@/lib/utils';
 import {
@@ -125,6 +126,7 @@ type TabGestorId =
   | 'conferencia_estoque'
   | 'codigos_internos_mp'
   | 'reunioes_gestao'
+  | 'reunioes_operador'
   | 'rnc'
   | 'expedicao'
   | 'pigma'
@@ -400,6 +402,11 @@ export default function Index() {
   const [mountedTabs, setMountedTabs] = useState<Set<TabGestorId>>(
     () => activeTab && KEEP_ALIVE_TABS.has(activeTab) ? new Set([activeTab]) : new Set(),
   );
+
+  const temReuniaoCompras = useTemReuniaoAberta(perfil?.papel === 'compras');
+  useEffect(() => {
+    if (!temReuniaoCompras && activeTab === 'reunioes_operador') goToTab(null);
+  }, [temReuniaoCompras, activeTab, goToTab]);
 
   if (loading) {
     return (
@@ -845,6 +852,27 @@ export default function Index() {
                 </SidebarGroupContent>
               )}
             </SidebarGroup>
+
+            {/* ── Reuniões (só quando há reunião aberta) ── */}
+            {temReuniaoCompras && (
+              <SidebarGroup>
+                <SidebarGroupContent>
+                  <SidebarMenu>
+                    <SidebarMenuItem>
+                      <SidebarMenuButton
+                        isActive={activeTab === 'reunioes_operador'}
+                        tooltip="Reuniões"
+                        onClick={() => goToTab('reunioes_operador')}
+                        size="sm"
+                      >
+                        <CalendarDays className="h-3.5 w-3.5 shrink-0" />
+                        <span>Reuniões</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  </SidebarMenu>
+                </SidebarGroupContent>
+              </SidebarGroup>
+            )}
           </SidebarContent>
 
           <SidebarFooter className="border-t">
@@ -887,6 +915,7 @@ export default function Index() {
                   {activeTab === 'historico_mov_mp'    && <HistoricoMovimentacoesMP />}
                   {activeTab === 'conferencia_estoque' && <ConferenciaEstoque />}
                   {activeTab === 'codigos_internos_mp' && <CodigosInternosMP />}
+                  {activeTab === 'reunioes_operador'   && <ReunioesOperador />}
                 </Suspense>
               </ErrorBoundary>
             </main>
@@ -1826,18 +1855,7 @@ interface OperadorLayoutProps {
 function OperadorLayout({ nome, titulo, icon, onLogout, children }: OperadorLayoutProps) {
   const { theme, toggle: toggleTheme } = useTheme();
   const [view, setView] = useState<'painel' | 'reunioes'>('painel');
-  const [temReuniao, setTemReuniao] = useState(false);
-  useEffect(() => {
-    let ativo = true;
-    const checar = async () => {
-      const { count } = await (supabase as any)
-        .from('reunioes').select('id', { count: 'exact', head: true }).eq('status', 'aberta');
-      if (ativo) setTemReuniao((count ?? 0) > 0);
-    };
-    checar();
-    const t = setInterval(checar, 60000);
-    return () => { ativo = false; clearInterval(t); };
-  }, []);
+  const temReuniao = useTemReuniaoAberta();
   useEffect(() => { if (!temReuniao && view === 'reunioes') setView('painel'); }, [temReuniao, view]);
   return (
     <SidebarProvider>
