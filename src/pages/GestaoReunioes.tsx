@@ -9,7 +9,11 @@ import { Loader2, Plus, CalendarDays, ChevronDown, Lock, Unlock, Trash2, Printer
 import { AssinaturaReuniaoPanel } from './ReunioesOperador';
 
 interface Reuniao { id: string; titulo: string; pauta: string | null; data: string; status: string; criado_em: string; criado_por: string | null; }
-interface Presenca { id: string; operador_id: string | null; operador_nome: string; assinatura: string | null; assinou_em: string; }
+interface Presenca { id: string; operador_id: string | null; operador_nome: string; assinatura: string | null; assinou_em: string; operadores: { setor: string | null } | null; }
+
+function formatDataHora(iso: string) {
+  return new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
 
 export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
   const [reunioes, setReunioes] = useState<Reuniao[]>([]);
@@ -24,6 +28,7 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
   const [loadingPres, setLoadingPres] = useState(false);
   const [opCodigoMap, setOpCodigoMap] = useState<Map<string, number | null>>(new Map());
   const [testeReuniao, setTesteReuniao] = useState<Reuniao | null>(null);
+  const [expandedPresencas, setExpandedPresencas] = useState<Set<string>>(new Set());
 
   const fetchReunioes = async () => {
     const { data: d } = await (supabase as any).from('reunioes')
@@ -100,7 +105,7 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
     if (!presencas[r.id]) {
       setLoadingPres(true);
       const { data: d } = await (supabase as any).from('reuniao_presencas')
-        .select('id, operador_id, operador_nome, assinatura, assinou_em')
+        .select('id, operador_id, operador_nome, assinatura, assinou_em, operadores(setor)')
         .eq('reuniao_id', r.id).order('assinou_em', { ascending: true });
       setPresencas((prev) => ({ ...prev, [r.id]: (d ?? []) as Presenca[] }));
       setLoadingPres(false);
@@ -353,16 +358,33 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
                   ) : lista.length === 0 ? (
                     <p className="text-sm text-muted-foreground">Ninguém assinou ainda.</p>
                   ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {lista.map((p) => (
-                        <div key={p.id} className="rounded-md border bg-card p-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-medium">{p.operador_id && opCodigoMap.has(p.operador_id) ? `${String(opCodigoMap.get(p.operador_id) ?? 0).padStart(3, '0')} — ` : ''}{p.operador_nome}</span>
-                            <span className="text-[10px] text-muted-foreground">{new Date(p.assinou_em).toLocaleString('pt-BR')}</span>
+                    <div className="space-y-1">
+                      {lista.map((p) => {
+                        const aberto = expandedPresencas.has(p.id);
+                        const setor = p.operadores?.setor ?? null;
+                        const toggle = () => setExpandedPresencas((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(p.id)) next.delete(p.id); else next.add(p.id);
+                          return next;
+                        });
+                        return (
+                          <div key={p.id} className="rounded-md border bg-card overflow-hidden">
+                            <button onClick={toggle} className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-accent/50 transition-colors">
+                              <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform ${aberto ? 'rotate-180' : ''}`} />
+                              <span className="text-sm font-medium flex-1 truncate">{p.operador_nome}</span>
+                              {setor && <span className="text-xs text-muted-foreground hidden sm:inline">{setor}</span>}
+                              <span className="text-xs text-muted-foreground shrink-0">{formatDataHora(p.assinou_em)}</span>
+                            </button>
+                            {aberto && (
+                              <div className="px-3 pb-3">
+                                {p.assinatura
+                                  ? <img src={p.assinatura} alt="assinatura" className="h-16 w-full object-contain bg-white rounded border" />
+                                  : <p className="text-xs text-muted-foreground">Sem assinatura registrada.</p>}
+                              </div>
+                            )}
                           </div>
-                          {p.assinatura && <img src={p.assinatura} alt="assinatura" className="mt-1 h-16 w-full object-contain bg-white rounded border" />}
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
