@@ -78,6 +78,7 @@ const ConsultaProducaoProduto       = lazyWithRetry(() => import('./ConsultaProd
 const ReunioesOperador              = lazyWithRetry(() => import('./ReunioesOperador'));
 const GestaoReunioes                = lazyWithRetry(() => import('./GestaoReunioes'));
 const GestaoRNC                     = lazyWithRetry(() => import('./GestaoRNC'));
+const Faltas                        = lazyWithRetry(() => import('./Faltas'));
 const PainelExpedicao               = lazyWithRetry(() => import('./PainelExpedicao'));
 const PainelPigma                   = lazyWithRetry(() => import('./PainelPigma'));
 const GeradorEtiqueta               = lazyWithRetry(() => import('./GeradorEtiqueta'));
@@ -127,6 +128,7 @@ type TabGestorId =
   | 'codigos_internos_mp'
   | 'reunioes_gestao'
   | 'reunioes_operador'
+  | 'faltas'
   | 'rnc'
   | 'expedicao'
   | 'pigma'
@@ -196,6 +198,7 @@ const gruposGestor = [
       { id: 'criar'               as TabGestorId, label: 'Nova Ordem',            icon: PlusCircle },
       { id: 'historico'           as TabGestorId, label: 'Histórico',             icon: History },
       { id: 'cadastro_operadores' as TabGestorId, label: 'Operadores',            icon: Users },
+      { id: 'faltas'              as TabGestorId, label: 'Faltas',                icon: Users },
       { id: 'reunioes_gestao'     as TabGestorId, label: 'Reuniões',              icon: CalendarDays },
       { id: 'consulta_formula'          as TabGestorId, label: 'Consulta por Fórmula',  icon: ClipboardList },
       { id: 'consulta_producao_produto' as TabGestorId, label: 'Consulta por Produto',   icon: Search },
@@ -1719,6 +1722,9 @@ export default function Index() {
               )}
               {activeTab === 'reunioes_gestao' && (
                 <Suspense fallback={TAB_LOADING}><GestaoReunioes perfilNome={perfil.nome} /></Suspense>
+              )}
+              {activeTab === 'faltas' && (
+                <Suspense fallback={TAB_LOADING}><Faltas perfilNome={perfil.nome} /></Suspense>
               )}
               {activeTab === 'rnc' && (
                 <Suspense fallback={TAB_LOADING}><GestaoRNC perfilNome={perfil.nome} /></Suspense>
