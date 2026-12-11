@@ -789,6 +789,8 @@ export default function PainelProgramacao() {
   const [paradaMotivo, setParadaMotivo] = useState("");
   const [confirmEtiquetasAntecipadas, setConfirmEtiquetasAntecipadas] = useState<Ordem | null>(null);
   const [etiqQtd, setEtiqQtd] = useState('');
+  const [etiqPeso, setEtiqPeso] = useState('25');
+  const [etiqQtdManual, setEtiqQtdManual] = useState(false);
   const [etiqDataProd, setEtiqDataProd] = useState('');
 
   // Modal parada avulsa (gestor)
@@ -1982,6 +1984,8 @@ export default function PainelProgramacao() {
                     onToggleDestino={handleToggleDestino}
                     onEtiquetasAntecipadas={(ordem) => {
                       setConfirmEtiquetasAntecipadas(ordem);
+                      setEtiqPeso('25');
+                      setEtiqQtdManual(false);
                       setEtiqQtd(String(Math.floor(ordem.quantidade / 25)));
                       setEtiqDataProd(ordem.data_programacao);
                     }}
@@ -2895,48 +2899,71 @@ export default function PainelProgramacao() {
             </DialogDescription>
           </DialogHeader>
           <div className="py-2 space-y-3">
-            <div className="space-y-1">
-              <label className="text-sm font-medium">Quantidade de etiquetas</label>
-              <input
-                type="number"
-                min={1}
-                value={etiqQtd}
-                onChange={(e) => setEtiqQtd(e.target.value)}
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-sm font-medium">Peso por etiqueta</label>
-              <input
-                type="text"
-                value="25,000 kg"
-                readOnly
-                className="w-full rounded-md border border-input bg-muted px-3 py-2 text-sm text-muted-foreground cursor-default"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-sm font-medium">Data de fabricação</label>
-              <input
-                type="date"
-                value={etiqDataProd}
-                onChange={(e) => setEtiqDataProd(e.target.value)}
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-              />
-            </div>
-            {etiqQtd && Number(etiqQtd) > 0 && (
-              <p className="text-sm text-muted-foreground rounded-md bg-muted px-3 py-2">
-                Serão impressas <span className="font-semibold text-foreground">{etiqQtd}</span> etiqueta{Number(etiqQtd) !== 1 ? 's' : ''} de <span className="font-semibold text-foreground">25,000 kg</span>.
-              </p>
-            )}
+            {(() => {
+              const pesoNum = parseFloat(etiqPeso.replace(',', '.'));
+              const pesoValido = !isNaN(pesoNum) && pesoNum > 0;
+              const pesoFmt = pesoValido ? pesoNum.toFixed(3).replace('.', ',') : '—';
+              return (
+                <>
+                  <div className="space-y-1">
+                    <label className="text-sm font-medium">Peso por etiqueta (kg)</label>
+                    <input
+                      type="text"
+                      value={etiqPeso}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setEtiqPeso(val);
+                        const n = parseFloat(val.replace(',', '.'));
+                        if (!isNaN(n) && n > 0 && !etiqQtdManual && confirmEtiquetasAntecipadas) {
+                          setEtiqQtd(String(Math.floor(confirmEtiquetasAntecipadas.quantidade / n)));
+                        }
+                      }}
+                      className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                    />
+                    {!pesoValido && etiqPeso !== '' && (
+                      <p className="text-xs text-destructive">Peso deve ser maior que zero.</p>
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-sm font-medium">Quantidade de etiquetas</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={etiqQtd}
+                      onChange={(e) => { setEtiqQtd(e.target.value); setEtiqQtdManual(true); }}
+                      className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-sm font-medium">Data de fabricação</label>
+                    <input
+                      type="date"
+                      value={etiqDataProd}
+                      onChange={(e) => setEtiqDataProd(e.target.value)}
+                      className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                    />
+                  </div>
+                  {etiqQtd && Number(etiqQtd) > 0 && pesoValido && (
+                    <p className="text-sm text-muted-foreground rounded-md bg-muted px-3 py-2">
+                      Serão impressas <span className="font-semibold text-foreground">{etiqQtd}</span> etiqueta{Number(etiqQtd) !== 1 ? 's' : ''} de <span className="font-semibold text-foreground">{pesoFmt} kg</span>.
+                    </p>
+                  )}
+                </>
+              );
+            })()}
           </div>
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={() => setConfirmEtiquetasAntecipadas(null)}>
               Cancelar
             </Button>
             <Button
-              disabled={!etiqQtd || Number(etiqQtd) <= 0 || !etiqDataProd}
+              disabled={(() => {
+                const pesoNum = parseFloat(etiqPeso.replace(',', '.'));
+                return !etiqQtd || Number(etiqQtd) <= 0 || !etiqDataProd || isNaN(pesoNum) || pesoNum <= 0;
+              })()}
               onClick={async () => {
                 if (!confirmEtiquetasAntecipadas) return;
+                const pesoNum = parseFloat(etiqPeso.replace(',', '.'));
                 const [y, m, d] = etiqDataProd.split('-');
                 const dataProdFmt = `${d}/${m}/${y}`;
                 setConfirmEtiquetasAntecipadas(null);
@@ -2948,7 +2975,7 @@ export default function PainelProgramacao() {
                     lote: confirmEtiquetasAntecipadas.lote,
                     dataProd: dataProdFmt,
                   },
-                  [{ qty: Number(etiqQtd), peso: 25 }],
+                  [{ qty: Number(etiqQtd), peso: pesoNum }],
                 );
               }}
             >
