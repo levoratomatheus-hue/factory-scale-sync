@@ -137,7 +137,8 @@ export default function PainelPigma({ perfilNome, papel }: Props) {
       const { data: regData } = await (supabase as any)
         .from('registros_diarios')
         .select('id, ordem_id, registro_producao')
-        .in('ordem_id', ids);
+        .in('ordem_id', ids)
+        .eq('reprovado', false);
       const regMap: Record<string, any[]> = {};
       (regData ?? []).forEach((r: any) => {
         if (!regMap[r.ordem_id]) regMap[r.ordem_id] = [];

@@ -227,6 +227,7 @@ export function OrdemCard({ ordem }: { ordem: Ordem }) {
         .from('registros_diarios')
         .select('id, data, hora_inicio, hora_fim, registro_producao')
         .eq('ordem_id', ordem.id)
+        .eq('reprovado', false)
         .order('data', { ascending: true }),
 
       // Acertos de material: vinculados pela fórmula + lote da OP
@@ -333,6 +334,7 @@ export function OrdemCard({ ordem }: { ordem: Ordem }) {
                   .from('registros_diarios')
                   .select('id, data, registro_producao')
                   .eq('ordem_id', ordem.id)
+                  .eq('reprovado', false)
                   .order('data', { ascending: true });
                 regs = data ?? [];
               }
@@ -370,6 +372,7 @@ export function OrdemCard({ ordem }: { ordem: Ordem }) {
                   .from('registros_diarios')
                   .select('id, data, registro_producao')
                   .eq('ordem_id', ordem.id)
+                  .eq('reprovado', false)
                   .order('data', { ascending: true });
                 regs = data ?? [];
               }

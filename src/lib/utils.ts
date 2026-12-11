@@ -58,6 +58,18 @@ export function calcEmbalagens(registros: { registro_producao?: unknown }[]): Em
   return [...totais.entries()].sort((a, b) => b[0] - a[0]).map(([peso, qty]) => ({ peso, qty }));
 }
 
+/** Formata kg sem zeros desnecessários. Ex.: 25 → "25", 8.5 → "8,5", 8.123 → "8,123" */
+export function formatKgCompact(value: number | null | undefined): string {
+  if (value == null) return "0";
+  return value.toLocaleString("pt-BR", { minimumFractionDigits: 0, maximumFractionDigits: 3 });
+}
+
+/** Formata lista de embalagens como "26 × 25 kg + 1 × 8,5 kg". */
+export function formatEmbalagens(embalagens: EmbalagemLinha[]): string {
+  if (embalagens.length === 0) return "—";
+  return embalagens.map((e) => `${e.qty} × ${formatKgCompact(e.peso)} kg`).join(" + ");
+}
+
 /** Extrai a classe do nome do produto: texto antes do primeiro hífen.
  *  Ex: "MBG-10-1869 AZUL-A" → "MBG", "ADT-01-2002 VERMELHO" → "ADT" */
 const CLASSE_OVERRIDES: { match: RegExp; classe: string }[] = [

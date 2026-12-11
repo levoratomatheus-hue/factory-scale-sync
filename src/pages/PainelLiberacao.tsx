@@ -5,7 +5,7 @@ import { baixarEstoqueOP, verificarEstoqueOP, baixarEstoqueAcerto } from "@/lib/
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "@/hooks/use-toast";
 import { parseObsLinhaItems, formatObsLinha, parseObsItems, formatObsLine } from "@/lib/obsUtils";
-import { formatKg, calcEmbalagens, type EmbalagemLinha } from "@/lib/utils";
+import { formatKg, calcEmbalagens, formatEmbalagens, type EmbalagemLinha } from "@/lib/utils";
 import { MarcaBadge } from "@/components/MarcaBadge";
 import { StatusBadge } from "@/components/StatusBadge";
 import { CheckCircle2, XCircle, Loader2, ShieldCheck, Pencil, Plus, Printer, Trash2, RotateCcw } from "lucide-react";
@@ -1115,6 +1115,59 @@ export default function PainelLiberacao() {
                 </div>
                 )}
 
+                {/* Vai para a Expedição — só para OPs normais */}
+                {!ordem.eh_acerto && (() => {
+                  const volumes = calcEmbalagens(regs);
+                  const qtdStr = qtdReal[ordem.id] ?? "";
+                  const qtdNum = qtdStr
+                    ? parseFloat(qtdStr.replace(",", "."))
+                    : typeof ordem.quantidade_real === "number"
+                    ? ordem.quantidade_real
+                    : null;
+                  const somaVol = volumes.reduce((s, v) => s + v.qty * v.peso, 0);
+                  const conferido = qtdNum != null && somaVol > 0 && Math.abs(somaVol - qtdNum) < 0.001;
+                  const divergente = qtdNum != null && somaVol > 0 && !conferido;
+                  return (
+                    <div className={`rounded-md border p-3 space-y-2 ${
+                      conferido ? "border-green-300 dark:border-green-700 bg-green-50 dark:bg-green-900/20"
+                      : divergente ? "border-red-300 dark:border-red-700 bg-red-50 dark:bg-red-900/20"
+                      : "border-muted bg-muted/30"
+                    }`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className={`text-xs font-semibold uppercase tracking-wide ${
+                          conferido ? "text-green-700 dark:text-green-400"
+                          : divergente ? "text-red-700 dark:text-red-400"
+                          : "text-muted-foreground"
+                        }`}>
+                          Vai para a Expedição
+                        </p>
+                        {conferido && (
+                          <span className="flex items-center gap-1 text-xs font-semibold text-green-700 dark:text-green-400">
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Conferido
+                          </span>
+                        )}
+                      </div>
+                      {qtdNum != null && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs text-muted-foreground">Quantidade total</span>
+                          <span className="text-sm font-bold font-mono">{formatKg(qtdNum)} kg</span>
+                        </div>
+                      )}
+                      {volumes.length > 0 && (
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="text-xs text-muted-foreground shrink-0">Detalhamento</span>
+                          <span className="text-xs font-mono text-right">{formatEmbalagens(volumes)}</span>
+                        </div>
+                      )}
+                      {divergente && (
+                        <p className="text-xs text-red-700 dark:text-red-400 font-medium">
+                          ⚠ Atenção: a soma dos volumes ({formatKg(somaVol)} kg) não bate com a quantidade total ({formatKg(qtdNum!)} kg)
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
+
                 {ordem.obs && (() => {
                   const items = parseObsItems(ordem.obs);
                   return (
@@ -1515,6 +1568,38 @@ export default function PainelLiberacao() {
                     {liberarOrdem ? (qtdReal[liberarOrdem.id] ?? liberarOrdem.quantidade) : ""} kg
                   </span>
                 </div>
+                {liberarOrdem && !liberarOrdem.eh_acerto && (() => {
+                  const regsLib = registrosPorOrdem[liberarOrdem.id] ?? [];
+                  const volsLib = calcEmbalagens(regsLib);
+                  const qtdStr = qtdReal[liberarOrdem.id] ?? "";
+                  const qtdNum = qtdStr
+                    ? parseFloat(qtdStr.replace(",", "."))
+                    : typeof liberarOrdem.quantidade_real === "number"
+                    ? liberarOrdem.quantidade_real
+                    : null;
+                  const somaVol = volsLib.reduce((s, v) => s + v.qty * v.peso, 0);
+                  const divergente = qtdNum != null && somaVol > 0 && Math.abs(somaVol - qtdNum) >= 0.001;
+                  return (
+                    <>
+                      <div className="border-t pt-2 space-y-1">
+                        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Será enviado para a Expedição</p>
+                        <p className="font-semibold text-foreground">
+                          {qtdNum != null ? formatKg(qtdNum) : "—"} kg
+                          {volsLib.length > 0 && (
+                            <span className="font-normal text-muted-foreground"> ({formatEmbalagens(volsLib)})</span>
+                          )}
+                        </p>
+                      </div>
+                      {divergente && (
+                        <div className="rounded-md bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-700 px-3 py-2">
+                          <p className="text-xs font-semibold text-red-700 dark:text-red-400">
+                            ⚠ Os valores não batem. Deseja liberar mesmo assim?
+                          </p>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>

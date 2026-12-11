@@ -122,6 +122,7 @@ export const DetalheOrdemDialog = memo(function DetalheOrdemDialog({
         .from("registros_diarios")
         .select("id, data, hora_inicio, hora_fim, registro_producao")
         .eq("ordem_id", ordem.id)
+        .eq("reprovado", false)
         .order("data", { ascending: true }),
       (supabase as any)
         .from("ordens_formula")

@@ -286,6 +286,7 @@ export function useRegistrosDiariosOrdem(ordemId: string | null) {
       .from("registros_diarios")
       .select("id, ordem_id, data, hora_inicio, hora_fim, registro_producao, reprovado")
       .eq("ordem_id", ordemId)
+      .eq("reprovado", false)
       .order("data", { ascending: true });
     setRegistros(data ?? []);
   }, [ordemId]);
