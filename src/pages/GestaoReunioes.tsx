@@ -9,7 +9,7 @@ import { Loader2, Plus, CalendarDays, ChevronDown, Lock, Unlock, Trash2, Printer
 import { AssinaturaReuniaoPanel } from './ReunioesOperador';
 
 interface Reuniao { id: string; titulo: string; pauta: string | null; data: string; status: string; criado_em: string; criado_por: string | null; }
-interface Presenca { id: string; operador_id: string | null; operador_nome: string; assinatura: string | null; assinou_em: string; operadores: { setor: string | null } | null; }
+interface Presenca { id: string; operador_id: string | null; operador_nome: string; assinatura: string | null; assinou_em: string; }
 
 function formatDataHora(iso: string) {
   return new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -27,6 +27,7 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
   const [presencas, setPresencas] = useState<Record<string, Presenca[]>>({});
   const [loadingPres, setLoadingPres] = useState(false);
   const [opCodigoMap, setOpCodigoMap] = useState<Map<string, number | null>>(new Map());
+  const [opSetorMap, setOpSetorMap] = useState<Map<string, string | null>>(new Map());
   const [testeReuniao, setTesteReuniao] = useState<Reuniao | null>(null);
   const [expandedPresencas, setExpandedPresencas] = useState<Set<string>>(new Set());
 
@@ -39,8 +40,9 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
   };
   useEffect(() => {
     fetchReunioes();
-    (supabase as any).from('operadores').select('id, codigo').then(({ data }: any) => {
+    (supabase as any).from('operadores').select('id, codigo, setor').then(({ data }: any) => {
       setOpCodigoMap(new Map((data ?? []).map((o: any) => [o.id, o.codigo ?? null])));
+      setOpSetorMap(new Map((data ?? []).map((o: any) => [o.id, o.setor ?? null])));
     });
   }, []);
 
@@ -105,7 +107,7 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
     if (!presencas[r.id]) {
       setLoadingPres(true);
       const { data: d } = await (supabase as any).from('reuniao_presencas')
-        .select('id, operador_id, operador_nome, assinatura, assinou_em, operadores(setor)')
+        .select('id, operador_id, operador_nome, assinatura, assinou_em')
         .eq('reuniao_id', r.id).order('assinou_em', { ascending: true });
       setPresencas((prev) => ({ ...prev, [r.id]: (d ?? []) as Presenca[] }));
       setLoadingPres(false);
@@ -361,7 +363,7 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
                     <div className="space-y-1">
                       {lista.map((p) => {
                         const aberto = expandedPresencas.has(p.id);
-                        const setor = p.operadores?.setor ?? null;
+                        const setor = p.operador_id ? (opSetorMap.get(p.operador_id) ?? null) : null;
                         const toggle = () => setExpandedPresencas((prev) => {
                           const next = new Set(prev);
                           if (next.has(p.id)) next.delete(p.id); else next.add(p.id);
