@@ -403,7 +403,7 @@ export default function Index() {
     () => activeTab && KEEP_ALIVE_TABS.has(activeTab) ? new Set([activeTab]) : new Set(),
   );
 
-  const temReuniaoCompras = useTemReuniaoAberta(perfil?.papel === 'compras');
+  const temReuniaoCompras = useTemReuniaoAberta(perfil?.papel === 'compras' || perfil?.papel === 'desenvolvimento');
   useEffect(() => {
     if (!temReuniaoCompras && activeTab === 'reunioes_operador') goToTab(null);
   }, [temReuniaoCompras, activeTab, goToTab]);
@@ -1157,6 +1157,27 @@ export default function Index() {
                 </SidebarGroupContent>
               )}
             </SidebarGroup>
+
+            {/* ── Reuniões (só quando há reunião aberta) ── */}
+            {temReuniaoCompras && (
+              <SidebarGroup>
+                <SidebarGroupContent>
+                  <SidebarMenu>
+                    <SidebarMenuItem>
+                      <SidebarMenuButton
+                        isActive={activeTab === 'reunioes_operador'}
+                        tooltip="Reuniões"
+                        onClick={() => goToTab('reunioes_operador')}
+                        size="sm"
+                      >
+                        <CalendarDays className="h-3.5 w-3.5 shrink-0" />
+                        <span>Reuniões</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  </SidebarMenu>
+                </SidebarGroupContent>
+              </SidebarGroup>
+            )}
           </SidebarContent>
 
           <SidebarFooter className="border-t">
@@ -1195,6 +1216,7 @@ export default function Index() {
                   {activeTab === 'analise_reaproveitamento' && <PainelAnaliseReaproveitamento />}
                   {activeTab === 'mp_testadas' && <ControleMPTestada perfilNome={perfil.nome} papel={perfil.papel} />}
                   {activeTab === 'controle_cor' && <ControleCor perfilNome={perfil.nome} />}
+                  {activeTab === 'reunioes_operador' && <ReunioesOperador />}
                 </Suspense>
               </ErrorBoundary>
             </main>
