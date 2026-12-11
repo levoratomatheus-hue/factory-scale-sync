@@ -33,17 +33,8 @@ export function AssinaturaReuniaoPanel({
       .from('operadores')
       .select('id, nome, setor, codigo')
       .eq('ativo', true)
-      .order('codigo', { ascending: true })
-      .then(({ data }: any) => {
-        const sorted = (data ?? []).slice().sort((a: Operador, b: Operador) => {
-          if (a.codigo == null && b.codigo == null) return 0;
-          if (a.codigo == null) return 1;
-          if (b.codigo == null) return -1;
-          return a.codigo - b.codigo;
-        });
-        setOperadores(sorted);
-        setLoadingOp(false);
-      });
+      .order('nome', { ascending: true })
+      .then(({ data }: any) => { setOperadores(data ?? []); setLoadingOp(false); });
   }, []);
 
   useEffect(() => {
