@@ -146,10 +146,10 @@ function LancarFaltas({ operadores, perfilNome }: { operadores: Operador[]; perf
         </div>
         <div className="space-y-1">
           <label className="text-sm font-medium">Setor</label>
-          <Select value={setorFiltro} onValueChange={setSetorFiltro}>
+          <Select value={setorFiltro || '__todos__'} onValueChange={v => setSetorFiltro(v === '__todos__' ? '' : v)}>
             <SelectTrigger className="w-48"><SelectValue placeholder="Todos os setores" /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="">Todos os setores</SelectItem>
+              <SelectItem value="__todos__">Todos os setores</SelectItem>
               {setores.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
             </SelectContent>
           </Select>
@@ -380,20 +380,20 @@ function AnaliseFaltas({ operadores }: { operadores: Operador[] }) {
         </div>
         <div className="space-y-1">
           <label className="text-sm font-medium">Setor</label>
-          <Select value={setorFiltro} onValueChange={v => { setSetorFiltro(v); setOpFiltro(''); }}>
+          <Select value={setorFiltro || '__todos__'} onValueChange={v => { setSetorFiltro(v === '__todos__' ? '' : v); setOpFiltro(''); }}>
             <SelectTrigger className="w-44"><SelectValue placeholder="Todos" /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="">Todos os setores</SelectItem>
+              <SelectItem value="__todos__">Todos os setores</SelectItem>
               {setores.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>
         <div className="space-y-1">
           <label className="text-sm font-medium">Funcionário</label>
-          <Select value={opFiltro} onValueChange={setOpFiltro}>
+          <Select value={opFiltro || '__todos__'} onValueChange={v => setOpFiltro(v === '__todos__' ? '' : v)}>
             <SelectTrigger className="w-48"><SelectValue placeholder="Todos" /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="">Todos</SelectItem>
+              <SelectItem value="__todos__">Todos</SelectItem>
               {opsParaFiltro.map(o => <SelectItem key={o.id} value={o.id}>{o.nome}</SelectItem>)}
             </SelectContent>
           </Select>
