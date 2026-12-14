@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
-import { Loader2, Plus, CalendarDays, ChevronDown, Lock, Unlock, Trash2, Printer, Users, X, Eye } from 'lucide-react';
+import { Loader2, Plus, CalendarDays, ChevronDown, Lock, Unlock, Trash2, Printer, Users, X, Eye, PenLine } from 'lucide-react';
 import { AssinaturaReuniaoPanel } from './ReunioesOperador';
 
 interface Reuniao { id: string; titulo: string; pauta: string | null; data: string; status: string; criado_em: string; criado_por: string | null; }
@@ -30,6 +30,7 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
   const [opSetorMap, setOpSetorMap] = useState<Map<string, string | null>>(new Map());
   const [testeReuniao, setTesteReuniao] = useState<Reuniao | null>(null);
   const [expandedPresencas, setExpandedPresencas] = useState<Set<string>>(new Set());
+  const [coletandoReuniao, setColetandoReuniao] = useState<Reuniao | null>(null);
 
   const fetchReunioes = async () => {
     const { data: d } = await (supabase as any).from('reunioes')
@@ -112,6 +113,13 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
       setPresencas((prev) => ({ ...prev, [r.id]: (d ?? []) as Presenca[] }));
       setLoadingPres(false);
     }
+  };
+
+  const recarregarPresencas = async (reuniaoId: string) => {
+    const { data: d } = await (supabase as any).from('reuniao_presencas')
+      .select('id, operador_id, operador_nome, assinatura, assinou_em')
+      .eq('reuniao_id', reuniaoId).order('assinou_em', { ascending: true });
+    setPresencas((prev) => ({ ...prev, [reuniaoId]: (d ?? []) as Presenca[] }));
   };
 
   const gerarPDF = async (r: Reuniao) => {
@@ -301,6 +309,45 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
         </DialogContent>
       </Dialog>
 
+      {/* Dialog coleta de assinatura no computador do gestor */}
+      <Dialog
+        open={coletandoReuniao !== null}
+        onOpenChange={(o) => {
+          if (!o) {
+            if (coletandoReuniao) recarregarPresencas(coletandoReuniao.id);
+            setColetandoReuniao(null);
+          }
+        }}
+      >
+        <DialogContent className="max-w-xl w-full flex flex-col p-0 gap-0 overflow-hidden max-h-[95vh]">
+          <div className="sticky top-0 z-10 bg-background border-b px-4 py-3 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="font-semibold truncate">{coletandoReuniao?.titulo}</p>
+              {coletandoReuniao && (
+                <p className="text-xs text-muted-foreground">
+                  {new Date(coletandoReuniao.data + 'T12:00:00').toLocaleDateString('pt-BR')}
+                </p>
+              )}
+            </div>
+            <Button size="sm" variant="outline" className="shrink-0" onClick={() => {
+              if (coletandoReuniao) recarregarPresencas(coletandoReuniao.id);
+              setColetandoReuniao(null);
+            }}>
+              <X className="h-4 w-4 mr-1" /> Fechar
+            </Button>
+          </div>
+          <div className="overflow-y-auto p-4">
+            {coletandoReuniao && (
+              <AssinaturaReuniaoPanel
+                reuniao={coletandoReuniao}
+                modoTeste={false}
+                onAssinatura={() => recarregarPresencas(coletandoReuniao.id)}
+              />
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
       <div className="space-y-2">
         {reunioes.length === 0 && <p className="text-sm text-muted-foreground text-center py-6">Nenhuma reunião ainda.</p>}
         {reunioes.map((r) => {
@@ -323,6 +370,11 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
                 </button>
                 {r.status === 'rascunho' && (
                   <Button size="sm" variant="ghost" onClick={() => editar(r)}>Editar</Button>
+                )}
+                {aberta && (
+                  <Button size="sm" variant="outline" className="gap-1.5 text-blue-600 border-blue-300 hover:bg-blue-50 dark:border-blue-700 dark:hover:bg-blue-950/20" onClick={() => setColetandoReuniao(r)}>
+                    <PenLine className="h-3.5 w-3.5" /> Coletar assinatura
+                  </Button>
                 )}
                 <Button size="sm" variant="ghost" className="text-muted-foreground hover:text-foreground" onClick={() => setTesteReuniao(r)}>
                   <Eye className="h-3.5 w-3.5 mr-1" /> Testar

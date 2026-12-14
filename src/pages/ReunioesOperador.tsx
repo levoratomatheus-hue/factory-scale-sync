@@ -14,9 +14,11 @@ interface Operador { id: string; nome: string; setor: string | null; codigo: num
 export function AssinaturaReuniaoPanel({
   reuniao,
   modoTeste = false,
+  onAssinatura,
 }: {
   reuniao: { id: string; titulo: string; pauta: string | null; data: string };
   modoTeste?: boolean;
+  onAssinatura?: () => void;
 }) {
   const [operadores, setOperadores] = useState<Operador[]>([]);
   const [loadingOp, setLoadingOp] = useState(true);
@@ -84,6 +86,7 @@ export function AssinaturaReuniaoPanel({
     setJaAssinados((prev) => new Set([...prev, operadorId]));
     setOperadorId('');
     limpar();
+    onAssinatura?.();
   };
 
   const assuntos = reuniao.pauta
