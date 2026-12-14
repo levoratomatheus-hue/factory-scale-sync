@@ -25,6 +25,8 @@ export interface EtiquetaLiberacaoData {
   }>;
 }
 
+import { nomeProdutoEtiqueta } from "./nomeProdutoEtiqueta";
+
 // Transliterar acentos e remover caracteres ZPL especiais
 export function sanitizeZpl(s: string): string {
   return s
@@ -52,7 +54,7 @@ export function gerarZplLiberacao(params: EtiquetaLiberacaoData): string {
     ? new Date(data_conclusao).toLocaleDateString("pt-BR")
     : new Date().toLocaleDateString("pt-BR");
 
-  const prodSafe    = sanitizeZpl(produto);
+  const prodSafe    = sanitizeZpl(nomeProdutoEtiqueta(produto));
   const formulaSafe = formula_id ? sanitizeZpl(String(formula_id)) : "---";
   const loteSafe    = sanitizeZpl(String(lote));
 
@@ -111,7 +113,7 @@ export function gerarZplBalancaMistura(data: EtiquetaData): string {
   const marcaSafe = sanitizeZpl(
     data.marca === "Zan Collor" ? "Zan Collor Masterbatches" : data.marca ? data.marca : "---"
   );
-  const prodSafe    = sanitizeZpl(data.produto);
+  const prodSafe    = sanitizeZpl(nomeProdutoEtiqueta(data.produto));
   const formulaSafe = data.formulaId ? sanitizeZpl(String(data.formulaId)) : "---";
   const loteSafe    = sanitizeZpl(String(data.lote));
   const batStr      = nBateladas && data.tamanhoBatelada

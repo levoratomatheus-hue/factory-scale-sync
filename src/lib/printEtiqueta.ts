@@ -7,6 +7,7 @@
 import { jsPDF } from "jspdf";
 import { ANTON_FONT_BASE64 } from "./antonFont";
 import { formatKg, getClasse, type EmbalagemLinha } from "./utils";
+import { nomeProdutoEtiqueta } from "./nomeProdutoEtiqueta";
 
 export type { EtiquetaData, EtiquetaLiberacaoData } from "./printZpl";
 export { gerarZplLiberacao, gerarZplBalancaMistura, sanitizeZpl } from "./printZpl";
@@ -110,7 +111,7 @@ export async function imprimirEtiqueta(data: EtiquetaData) {
   doc.setFontSize(14);
   doc.setFont("Anton", "normal");
   doc.setTextColor(15, 15, 15);
-  const prodLines = doc.splitTextToSize(data.produto, W - PAD * 2) as string[];
+  const prodLines = doc.splitTextToSize(nomeProdutoEtiqueta(data.produto), W - PAD * 2) as string[];
   const prodY = headerH + 8;
   doc.text(prodLines, W / 2, prodY, { align: "center" });
   const prodBottom = prodY + (prodLines.length - 1) * 5.5;
@@ -221,16 +222,17 @@ function renderPaginaLiberacao(
   }
 
   // ── Produto: fonte grande, reduz até caber em uma linha ──────────────────
+  const prodNome = nomeProdutoEtiqueta(data.produto);
   doc.setFont("Anton", "normal");
   let prodFontSize = 20;
   doc.setFontSize(prodFontSize);
-  while (prodFontSize > 10 && doc.getTextWidth(data.produto) > W - 16) {
+  while (prodFontSize > 10 && doc.getTextWidth(prodNome) > W - 16) {
     prodFontSize -= 1;
     doc.setFontSize(prodFontSize);
   }
   doc.setTextColor(15, 15, 15);
   const prodY = headerH + prodFontSize * 0.35 + 1;
-  doc.text(data.produto, W / 2, prodY, { align: "center" });
+  doc.text(prodNome, W / 2, prodY, { align: "center" });
 
   // ── Células 2×2: distribuídas do fim do produto até o fundo da etiqueta ──
   const dataTop    = prodY + 3;
