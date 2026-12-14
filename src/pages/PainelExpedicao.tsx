@@ -71,6 +71,8 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
   const [devolvendo, setDevolvendo] = useState(false);
   const [confirmConferido, setConfirmConferido] = useState<OrdemExp | null>(null);
   const [conferindo, setConferindo] = useState<Set<string>>(new Set());
+  const [confirmDevolverPigma, setConfirmDevolverPigma] = useState<{ op: OrdemExp | OrdemBaixada; isBaixada: boolean } | null>(null);
+  const [devolvendoPigma, setDevolvendoPigma] = useState(false);
 
   const instanceId = useRef(`exp-${Math.random().toString(36).slice(2)}`);
   const abaRef = useRef(aba);
@@ -210,6 +212,32 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
     setOrdensBaixadas(prev => prev.filter(o => o.id !== op.id));
     toast({ title: `Baixa da OP Lote ${op.lote} desfeita` });
     fetchPendentes();
+  }
+
+  async function devolverParaPigma(op: OrdemExp | OrdemBaixada, isBaixada: boolean) {
+    setDevolvendoPigma(true);
+    const updateData: Record<string, null> = { pigma_concluido_em: null, pigma_concluido_por: null };
+    if (isBaixada) { updateData.expedicao_baixada_em = null; updateData.expedicao_baixada_por = null; }
+    const { error } = await (supabase as any).from('ordens').update(updateData).eq('id', op.id);
+    if (error) {
+      toast({ title: 'Erro ao devolver para a Pigma', description: error.message, variant: 'destructive' });
+      setDevolvendoPigma(false);
+      return;
+    }
+    await (supabase as any).from('historico').insert({
+      ordem_id: op.id, obs: `Devolvida para a Pigma por ${perfilNome}`, criado_por: perfilNome,
+    });
+    if (isBaixada) {
+      setOrdensBaixadas(prev => prev.filter(o => o.id !== op.id));
+      fetchPendentes();
+    } else {
+      setOrdens(prev => prev.map(o => o.id === op.id
+        ? { ...o, pigma_concluido_em: null, pigma_concluido_por: null } : o
+      ));
+    }
+    toast({ title: `OP Lote ${op.lote} devolvida para a Pigma` });
+    setConfirmDevolverPigma(null);
+    setDevolvendoPigma(false);
   }
 
   async function devolverParaLiberacao(op: OrdemExp) {
@@ -386,6 +414,14 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
               >
                 {baixando.has(op.id) ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
                 Baixar
+              </Button>
+            )}
+            {concluidoPigma && papel === 'gestor' && (
+              <Button size="sm" variant="outline"
+                onClick={() => setConfirmDevolverPigma({ op, isBaixada: false })}
+                className="gap-1.5 text-pink-600 border-pink-300 hover:bg-pink-50 dark:border-pink-700 dark:hover:bg-pink-950/20"
+              >
+                <RotateCcw className="h-3.5 w-3.5" /> Devolver para a Pigma
               </Button>
             )}
             {concluidoPigma && papel === 'gestor' && (
@@ -641,14 +677,23 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
                         <td className="px-4 py-2.5 text-muted-foreground">{op.expedicao_baixada_por ?? '—'}</td>
                         {papel === 'gestor' && (
                           <td className="px-4 py-2.5">
-                            <Button size="sm" variant="ghost"
-                              onClick={() => setConfirmDesfazer(op)}
-                              disabled={desfazendo.has(op.id)}
-                              className="h-7 text-xs text-muted-foreground hover:text-destructive gap-1"
-                            >
-                              {desfazendo.has(op.id) ? <Loader2 className="h-3 w-3 animate-spin" /> : <RotateCcw className="h-3 w-3" />}
-                              Desfazer
-                            </Button>
+                            {isRowPigma ? (
+                              <Button size="sm" variant="ghost"
+                                onClick={() => setConfirmDevolverPigma({ op, isBaixada: true })}
+                                className="h-7 text-xs text-muted-foreground hover:text-pink-600 gap-1 whitespace-nowrap"
+                              >
+                                <RotateCcw className="h-3 w-3" /> Dev. Pigma
+                              </Button>
+                            ) : (
+                              <Button size="sm" variant="ghost"
+                                onClick={() => setConfirmDesfazer(op)}
+                                disabled={desfazendo.has(op.id)}
+                                className="h-7 text-xs text-muted-foreground hover:text-destructive gap-1"
+                              >
+                                {desfazendo.has(op.id) ? <Loader2 className="h-3 w-3 animate-spin" /> : <RotateCcw className="h-3 w-3" />}
+                                Desfazer
+                              </Button>
+                            )}
                           </td>
                         )}
                       </tr>
@@ -729,6 +774,39 @@ export default function PainelExpedicao({ perfilNome, papel }: Props) {
             <AlertDialogAction onClick={() => { if (confirmDesfazer) desfazer(confirmDesfazer); setConfirmDesfazer(null); }}
               className="bg-destructive hover:bg-destructive/90 text-destructive-foreground">
               Desfazer
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* ── Dialog: Devolver para a Pigma ── */}
+      <AlertDialog open={!!confirmDevolverPigma} onOpenChange={o => { if (!o) setConfirmDevolverPigma(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Devolver para a Pigma</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2 text-sm">
+                <p>
+                  Devolver o lote <strong>{confirmDevolverPigma?.op.lote}</strong> para a Pigma? A conclusão da Pigma será desfeita.
+                </p>
+                {confirmDevolverPigma?.isBaixada && (
+                  <div className="rounded-md bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 px-3 py-2">
+                    <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
+                      A baixa da Expedição também será desfeita. Lembre de estornar no TID, se já foi baixado lá.
+                    </p>
+                  </div>
+                )}
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => { if (confirmDevolverPigma) devolverParaPigma(confirmDevolverPigma.op, confirmDevolverPigma.isBaixada); }}
+              className="bg-pink-600 hover:bg-pink-700 text-white"
+            >
+              {devolvendoPigma && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+              Devolver
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
