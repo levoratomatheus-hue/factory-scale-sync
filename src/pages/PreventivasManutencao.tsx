@@ -1217,8 +1217,8 @@ export default function PreventivasManutencao({ isGestor = false, canExecutar = 
           <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
             {resumo.vencidas > 0 && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">{resumo.vencidas} plan. venc.</span>}
             {resumo.avencer > 0 && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">{resumo.avencer} a vencer</span>}
-            {checklistSt?.tipo === "vencida" && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">Prev. vencida</span>}
-            {checklistSt?.tipo === "avencer" && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">Prev. a vencer</span>}
+            {hasVencidaItem && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">Prev. vencida</span>}
+            {!hasVencidaItem && hasAvencerItem && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">Prev. a vencer</span>}
             {!hasVencida && !hasAvencer && hasAnyPlan && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">Em dia</span>}
             <span className="text-[11px] text-muted-foreground tabular-nums">{planosEquip.length}</span>
             {showClassificar && (
