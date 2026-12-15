@@ -593,7 +593,7 @@ export default function Index() {
                   : activeTab === 'ferramentas_manutencao'
                   ? <FerramentasManutencao papel={perfil.papel} perfilNome={perfil.nome} />
                   : activeTab === 'preventivas_manutencao'
-                  ? <PreventivasManutencao isGestor={perfil.papel === 'gestor'} />
+                  ? <PreventivasManutencao isGestor={perfil.papel === 'gestor'} canExecutar={perfil.papel === 'gestor' || perfil.papel === 'tecnico'} />
                   : activeTab === 'reunioes_operador'
                   ? <ReunioesOperador />
                   : <PainelManutencao papel={perfil.papel} perfilId={perfil.id} perfilNome={perfil.nome} />}
@@ -1753,7 +1753,7 @@ export default function Index() {
               )}
               {mountedTabs.has('preventivas_manutencao') && (
                 <KeepAlive active={activeTab === 'preventivas_manutencao'}>
-                  <Suspense fallback={TAB_LOADING}><PreventivasManutencao isGestor={perfil.papel === 'gestor'} /></Suspense>
+                  <Suspense fallback={TAB_LOADING}><PreventivasManutencao isGestor={perfil.papel === 'gestor'} canExecutar={perfil.papel === 'gestor' || perfil.papel === 'tecnico'} /></Suspense>
                 </KeepAlive>
               )}
               {mountedTabs.has('cadastro_equipamentos') && (

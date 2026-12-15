@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -20,6 +21,7 @@ import { toast } from "@/hooks/use-toast";
 import {
   Plus, Pencil, Trash2, Loader2, Wrench, ChevronDown, ChevronRight, X,
   MoreVertical, GripVertical, AlertTriangle, Eye, EyeOff,
+  PlayCircle, History,
 } from "lucide-react";
 import {
   DndContext, closestCenter, PointerSensor, useSensor, useSensors,
@@ -58,6 +60,40 @@ type Preventiva = {
   ultima_execucao: string | null; proxima_execucao: string | null; ativo: boolean;
 };
 
+type Operador = { id: string; nome: string; ativo: boolean; setor: string; };
+
+type ExecItemState = {
+  item_id: string;
+  descricao: string;
+  categoria: string;
+  medicao_trifasica: boolean;
+  resultado: "C" | "NC" | "NA" | null;
+  r: string; s: string; t: string;
+  observacao: string;
+};
+
+type ExecucaoForm = {
+  data: string;
+  executado_por_id: string;
+  executado_por_nome: string;
+  itens: ExecItemState[];
+  observacoes: string;
+  proxima: string;
+};
+
+type PreventivaExecucao = {
+  id: string;
+  equipamento_id: string;
+  tipo_id: string;
+  data: string;
+  executado_por_nome: string;
+  itens: any[];
+  qtd_nc: number;
+  observacoes: string | null;
+  proxima_definida: string;
+  criado_em: string;
+};
+
 /* ─── Constants ───────────────────────────────────────────────────── */
 
 const UNIDADES = [
@@ -76,7 +112,7 @@ const CATEGORIA_INFO: Record<string, { label: string; color: string }> = {
 
 const CATEGORIAS = Object.entries(CATEGORIA_INFO).map(([v, info]) => ({ v, label: info.label }));
 
-/* ─── Utility functions (kept from original) ──────────────────────── */
+/* ─── Utility functions ───────────────────────────────────────────── */
 
 function calcProxima(ultima: string, valor: number, unidade: string): string {
   const d = new Date(ultima + "T00:00:00");
@@ -111,6 +147,18 @@ function resumoStatus(itens: Preventiva[]) {
   return { vencidas, avencer };
 }
 
+function checkDesequilibrio(r: string, s: string, t: string, nominal: number | null): { overload: boolean; desequilibrio: boolean } {
+  const rN = parseFloat(r);
+  const sN = parseFloat(s);
+  const tN = parseFloat(t);
+  if (isNaN(rN) || isNaN(sN) || isNaN(tN)) return { overload: false, desequilibrio: false };
+  const avg = (rN + sN + tN) / 3;
+  const maxDev = Math.max(Math.abs(rN - avg), Math.abs(sN - avg), Math.abs(tN - avg));
+  const desequilibrio = avg > 0 ? (maxDev / avg) * 100 > 10 : false;
+  const overload = nominal != null ? (rN > nominal || sN > nominal || tN > nominal) : false;
+  return { overload, desequilibrio };
+}
+
 /* ─── Empty forms ─────────────────────────────────────────────────── */
 
 const emptyManutForm = {
@@ -130,6 +178,171 @@ const emptyEquipForm = {
 const emptyItemForm = {
   descricao: "", categoria: "inspecao", medicao_trifasica: false,
 };
+
+/* ─── ExecItemFormRow ─────────────────────────────────────────────── */
+
+function ExecItemFormRow({
+  item, correnteNominal, onChange,
+}: {
+  item: ExecItemState;
+  correnteNominal: number | null;
+  onChange: (item: ExecItemState) => void;
+}) {
+  const isNC = item.resultado === "NC";
+  const catInfo = CATEGORIA_INFO[item.categoria] ?? { label: item.categoria, color: "bg-gray-100 text-gray-700" };
+  const { overload, desequilibrio } = item.medicao_trifasica
+    ? checkDesequilibrio(item.r, item.s, item.t, correnteNominal)
+    : { overload: false, desequilibrio: false };
+  const showWarn = overload || desequilibrio;
+
+  return (
+    <div className={`px-3.5 py-3 ${isNC ? "bg-red-50/70 dark:bg-red-950/20" : ""}`}>
+      <div className="flex items-center gap-2 flex-wrap mb-2">
+        <span className="text-sm flex-1 min-w-0">{item.descricao}</span>
+        <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0 ${catInfo.color}`}>{catInfo.label}</span>
+        {item.medicao_trifasica && (
+          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300 shrink-0">R/S/T</span>
+        )}
+      </div>
+
+      {/* C / NC / NA */}
+      <div className="flex items-center gap-1.5 mb-2">
+        {(["C", "NC", "NA"] as const).map((v) => (
+          <button
+            key={v}
+            type="button"
+            onClick={() => onChange({ ...item, resultado: v })}
+            className={`text-xs font-bold px-3 py-1 rounded-md border transition-colors ${
+              item.resultado === v
+                ? v === "C" ? "bg-emerald-500 text-white border-emerald-500"
+                  : v === "NC" ? "bg-red-500 text-white border-red-500"
+                  : "bg-gray-400 text-white border-gray-400"
+                : "bg-background border-border hover:bg-muted text-muted-foreground"
+            }`}
+          >
+            {v}
+          </button>
+        ))}
+      </div>
+
+      {/* Medicao trifasica */}
+      {item.medicao_trifasica && (
+        <div className="mb-2 space-y-1.5">
+          <div className="flex items-center gap-3 flex-wrap">
+            {(["r", "s", "t"] as const).map((fase) => (
+              <div key={fase} className="flex items-center gap-1">
+                <span className="text-xs font-semibold text-muted-foreground uppercase w-4">{fase}:</span>
+                <Input
+                  type="number"
+                  step="0.1"
+                  value={item[fase]}
+                  onChange={(e) => onChange({ ...item, [fase]: e.target.value })}
+                  className="h-7 w-20 text-xs"
+                  placeholder="A"
+                />
+              </div>
+            ))}
+            {correnteNominal != null && (
+              <span className="text-[11px] text-muted-foreground">nominal: {correnteNominal}A</span>
+            )}
+          </div>
+          {showWarn && (
+            <div className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 text-xs">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              {overload && "Fase acima da corrente nominal."}
+              {overload && desequilibrio && " "}
+              {desequilibrio && "Desequilibrio entre fases >10%."}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Observacao */}
+      <Input
+        value={item.observacao}
+        onChange={(e) => onChange({ ...item, observacao: e.target.value })}
+        placeholder={isNC ? "Descreva a nao conformidade *" : "Observacao (opcional)"}
+        className={`h-7 text-xs ${isNC && !item.observacao.trim() ? "border-red-400 focus-visible:ring-red-400" : ""}`}
+      />
+      {isNC && !item.observacao.trim() && (
+        <p className="text-[10px] text-red-500 mt-0.5">Observacao obrigatoria para itens NC.</p>
+      )}
+    </div>
+  );
+}
+
+/* ─── ExecItemDetailRow ───────────────────────────────────────────── */
+
+function ExecItemDetailRow({ item }: { item: any }) {
+  const catInfo = CATEGORIA_INFO[item.categoria] ?? { label: item.categoria, color: "bg-gray-100 text-gray-700" };
+  const resultColor =
+    item.resultado === "NC" ? "text-red-600 dark:text-red-400 font-bold"
+    : item.resultado === "NA" ? "text-muted-foreground"
+    : "text-emerald-600 dark:text-emerald-400 font-bold";
+
+  return (
+    <div className={`flex items-start gap-2 py-1 px-1 rounded ${item.resultado === "NC" ? "bg-red-50/60 dark:bg-red-950/20" : ""}`}>
+      <span className={`text-[11px] shrink-0 mt-0.5 w-6 ${resultColor}`}>{item.resultado}</span>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="text-xs">{item.descricao}</span>
+          <span className={`text-[10px] font-semibold px-1 py-0.5 rounded-full ${catInfo.color}`}>{catInfo.label}</span>
+        </div>
+        {(item.r || item.s || item.t) && (
+          <div className="text-[11px] text-muted-foreground mt-0.5">
+            R: {item.r ?? "—"}A · S: {item.s ?? "—"}A · T: {item.t ?? "—"}A
+          </div>
+        )}
+        {item.observacao && (
+          <div className="text-[11px] text-muted-foreground">Obs: {item.observacao}</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ─── ExecucaoRow ─────────────────────────────────────────────────── */
+
+function ExecucaoRow({ execucao }: { execucao: PreventivaExecucao }) {
+  const [aberto, setAberto] = useState(false);
+  const data = execucao.data ? execucao.data.split("T")[0].split("-").reverse().join("/") : "—";
+
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => setAberto((v) => !v)}
+        className="w-full flex items-center justify-between px-3.5 py-2 hover:bg-muted/30 text-left"
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <ChevronDown className={`h-3.5 w-3.5 text-muted-foreground shrink-0 transition-transform ${aberto ? "" : "-rotate-90"}`} />
+          <span className="text-xs font-medium">{data}</span>
+          <span className="text-xs text-muted-foreground truncate">· {execucao.executado_por_nome}</span>
+        </div>
+        {execucao.qtd_nc > 0 && (
+          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300 shrink-0 ml-2">
+            {execucao.qtd_nc} NC
+          </span>
+        )}
+      </button>
+      {aberto && (
+        <div className="px-5 pb-2.5 space-y-0.5">
+          {Array.isArray(execucao.itens) && execucao.itens.map((item: any, idx: number) => (
+            <ExecItemDetailRow key={idx} item={item} />
+          ))}
+          {execucao.observacoes && (
+            <div className="text-[11px] text-muted-foreground mt-1.5 pt-1.5 border-t border-border/40">
+              Obs. gerais: {execucao.observacoes}
+            </div>
+          )}
+          <div className="text-[11px] text-muted-foreground mt-1">
+            Proxima: {execucao.proxima_definida ? execucao.proxima_definida.split("-").reverse().join("/") : "—"}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /* ─── SortableItemRow ─────────────────────────────────────────────── */
 
@@ -179,23 +392,27 @@ function SortableItemRow({
 
 /* ─── Main component ──────────────────────────────────────────────── */
 
-interface Props { isGestor?: boolean; }
+interface Props { isGestor?: boolean; canExecutar?: boolean; }
 
-export default function PreventivasManutencao({ isGestor = false }: Props) {
+export default function PreventivasManutencao({ isGestor = false, canExecutar = false }: Props) {
+  const { perfil } = useAuth();
+
   /* state: data */
   const [tipos, setTipos] = useState<PreventivaTipo[]>([]);
   const [equipamentos, setEquipamentos] = useState<Equipamento[]>([]);
   const [itens, setItens] = useState<PreventivaItem[]>([]);
   const [preventivas, setPreventivas] = useState<Preventiva[]>([]);
+  const [operadores, setOperadores] = useState<Operador[]>([]);
+  const [execucoesPorEquip, setExecucoesPorEquip] = useState<Record<string, PreventivaExecucao[]>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [savingExec, setSavingExec] = useState(false);
 
   /* state: UI */
   const [abaAtiva, setAbaAtiva] = useState<string>(() => {
     try { return localStorage.getItem("prev_tipo") ?? ""; } catch { return ""; }
   });
   const [expandido, setExpandido] = useState<Record<string, boolean>>({});
-  // mostrarInativos removido: equipamentos inativos sempre aparecem no final
   const [mostrarItensInativos, setMostrarItensInativos] = useState(false);
   const [checklistsAbertos, setChecklistsAbertos] = useState<Record<string, boolean>>({});
   const [periEditando, setPeriEditando] = useState<string | null>(null);
@@ -203,6 +420,11 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
   const [dialogChecklist, setDialogChecklist] = useState<{ equip: Equipamento; modoAlterar: boolean } | null>(null);
   const [formChecklist, setFormChecklist] = useState({ proxima: "", ultima: "" });
   const [savingChecklist, setSavingChecklist] = useState(false);
+  const [historicoAberto, setHistoricoAberto] = useState<Record<string, boolean>>({});
+
+  /* state: execucao */
+  const [dialogExecutar, setDialogExecutar] = useState<{ equip: Equipamento; tipo: PreventivaTipo } | null>(null);
+  const [execForm, setExecForm] = useState<ExecucaoForm | null>(null);
 
   /* state: dialogs */
   const [dialogManut, setDialogManut] = useState(false);
@@ -232,16 +454,26 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
   /* ─── Fetch ────────────────────────────────────────────────────── */
   const fetchData = useCallback(async () => {
     setLoading(true);
-    const [tRes, eRes, iRes, pRes] = await Promise.all([
+    const [tRes, eRes, iRes, pRes, oRes, exRes] = await Promise.all([
       supabase.from("preventiva_tipos").select("id,nome,ordem,ativo,intervalo_valor,intervalo_unidade").order("ordem"),
       supabase.from("equipamentos").select("id,nome,tag,linha,setor,status,tem_preventiva,tipo_id,tensao_v,corrente_nominal_a,observacoes,checklist_ultima,checklist_proxima").order("nome"),
       supabase.from("preventiva_itens").select("id,tipo_id,ordem,descricao,categoria,medicao_trifasica,ativo").order("ordem"),
       (supabase as any).from("manutencoes_preventivas").select("*").eq("ativo", true).order("proxima_execucao", { ascending: true }),
+      supabase.from("operadores").select("id,nome,ativo,setor").eq("setor", "Técnico de Manutenção").eq("ativo", true).order("nome"),
+      (supabase as any).from("preventiva_execucoes").select("id,equipamento_id,tipo_id,data,executado_por_nome,itens,qtd_nc,observacoes,proxima_definida,criado_em").order("data", { ascending: false }),
     ]);
     if (tRes.data) setTipos(tRes.data as PreventivaTipo[]);
     if (eRes.data) setEquipamentos(eRes.data as Equipamento[]);
     if (iRes.data) setItens(iRes.data as PreventivaItem[]);
     if (pRes.data) setPreventivas(pRes.data as Preventiva[]);
+    if (oRes.data) setOperadores(oRes.data as Operador[]);
+    if (exRes.data) {
+      const map: Record<string, PreventivaExecucao[]> = {};
+      (exRes.data as PreventivaExecucao[]).forEach((ex) => {
+        (map[ex.equipamento_id] ??= []).push(ex);
+      });
+      setExecucoesPorEquip(map);
+    }
     setLoading(false);
   }, []);
 
@@ -488,7 +720,7 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
     fetchData();
   }
 
-  /* ─── Manutencao CRUD (kept from original) ─────────────────────── */
+  /* ─── Manutencao CRUD ───────────────────────────────────────────── */
 
   function abrirNovaManutencao(equipamentoId: string) {
     setEditandoManut(null);
@@ -619,6 +851,98 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
     fetchData();
   }
 
+  /* ─── Execucao preventiva ──────────────────────────────────────── */
+
+  function abrirExecutar(equip: Equipamento, tipo: PreventivaTipo) {
+    const today = new Date().toISOString().split("T")[0];
+    const checkItens = (itensPorTipo[tipo.id] ?? []).filter((i) => i.ativo);
+    const proxSugerida = tipo.intervalo_valor && tipo.intervalo_unidade
+      ? calcProxima(today, tipo.intervalo_valor, tipo.intervalo_unidade)
+      : "";
+    setExecForm({
+      data: today,
+      executado_por_id: "",
+      executado_por_nome: "",
+      itens: checkItens.map((item) => ({
+        item_id: item.id,
+        descricao: item.descricao,
+        categoria: item.categoria,
+        medicao_trifasica: item.medicao_trifasica,
+        resultado: null,
+        r: "", s: "", t: "",
+        observacao: "",
+      })),
+      observacoes: "",
+      proxima: proxSugerida,
+    });
+    setDialogExecutar({ equip, tipo });
+  }
+
+  async function concluirPreventiva() {
+    if (!dialogExecutar || !execForm) return;
+    if (!execForm.executado_por_id) { toast({ title: "Selecione o executor", variant: "destructive" }); return; }
+    if (!execForm.proxima) { toast({ title: "Informe a proxima preventiva", variant: "destructive" }); return; }
+    if (execForm.itens.some((i) => i.resultado === null)) { toast({ title: "Responda todos os itens", variant: "destructive" }); return; }
+    if (execForm.itens.some((i) => i.resultado === "NC" && !i.observacao.trim())) {
+      toast({ title: "Itens NC precisam de observacao", variant: "destructive" }); return;
+    }
+
+    const qtd_nc = execForm.itens.filter((i) => i.resultado === "NC").length;
+    const itensParaSalvar = execForm.itens.map((i) => ({
+      item_id: i.item_id,
+      descricao: i.descricao,
+      categoria: i.categoria,
+      resultado: i.resultado,
+      r: i.r || null,
+      s: i.s || null,
+      t: i.t || null,
+      observacao: i.observacao || null,
+    }));
+
+    setSavingExec(true);
+
+    const { error: errEx } = await (supabase as any).from("preventiva_execucoes").insert({
+      equipamento_id: dialogExecutar.equip.id,
+      tipo_id: dialogExecutar.tipo.id,
+      data: execForm.data,
+      executado_por_id: execForm.executado_por_id || null,
+      executado_por_nome: execForm.executado_por_nome,
+      itens: itensParaSalvar,
+      qtd_nc,
+      observacoes: execForm.observacoes.trim() || null,
+      proxima_definida: execForm.proxima,
+      criado_por: perfil?.id ?? null,
+    });
+
+    if (errEx) {
+      setSavingExec(false);
+      toast({ title: "Erro ao registrar", description: errEx.message, variant: "destructive" });
+      return;
+    }
+
+    const { error: errEq } = await supabase.from("equipamentos").update({
+      checklist_ultima: execForm.data,
+      checklist_proxima: execForm.proxima,
+    } as any).eq("id", dialogExecutar.equip.id);
+
+    setSavingExec(false);
+
+    if (errEq) {
+      toast({ title: "Preventiva registrada mas nao foi possivel atualizar datas", variant: "destructive" });
+    } else {
+      const proxFmt = execForm.proxima.split("-").reverse().join("/");
+      if (qtd_nc > 0) {
+        toast({ title: `Preventiva registrada com ${qtd_nc} nao conformidad${qtd_nc === 1 ? "e" : "es"}` });
+      } else {
+        toast({ title: `Preventiva registrada. Proxima: ${proxFmt}` });
+      }
+    }
+
+    setDialogExecutar(null);
+    setExecForm(null);
+    fetchData();
+  }
+
   /* ─── DnD ──────────────────────────────────────────────────────── */
 
   const sensors = useSensors(useSensor(PointerSensor));
@@ -633,14 +957,12 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
     const newIndex = localItens.findIndex((i) => i.id === over.id);
     if (oldIndex === -1 || newIndex === -1) return;
     const reordered = arrayMove(localItens, oldIndex, newIndex);
-    // Optimistic: update local state
     const updatedItens = itens.map((item) => {
       const idx = reordered.findIndex((r) => r.id === item.id);
       if (idx !== -1) return { ...item, ordem: idx + 1 };
       return item;
     });
     setItens(updatedItens);
-    // Persist
     for (let i = 0; i < reordered.length; i++) {
       if (reordered[i].ordem !== i + 1) {
         await supabase.from("preventiva_itens").update({ ordem: i + 1 } as any).eq("id", reordered[i].id);
@@ -657,7 +979,6 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
     const planosEquip = planosPorEquip[equip.id] ?? [];
     const aberto = expandido[equip.id] ?? false;
 
-    // Inativos: card vermelho, sem cálculos de alerta
     if (inativo) {
       return (
         <div key={equip.id} className="rounded-lg border border-red-200 dark:border-red-800 border-l-[3px] border-l-red-400 dark:border-l-red-600 bg-red-50/60 dark:bg-red-950/20 overflow-hidden">
@@ -693,23 +1014,19 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
     }
 
     const resumo = resumoStatus(planosEquip);
-
-    // Checklist preventiva status
     const tipoAtual = tipoId ? (tipos.find((t) => t.id === tipoId) ?? null) : null;
     const checklistSt = equip.checklist_proxima ? statusInfo(equip.checklist_proxima) : null;
-
-    // Accent: pior status entre planos + checklist
     const hasVencida = resumo.vencidas > 0 || checklistSt?.tipo === "vencida";
     const hasAvencer = resumo.avencer > 0 || checklistSt?.tipo === "avencer";
     const hasAnyPlan = planosEquip.length > 0 || !!equip.checklist_proxima;
     const accent = hasVencida ? "border-l-red-500" : hasAvencer ? "border-l-amber-500" : hasAnyPlan ? "border-l-emerald-500" : "border-l-transparent";
-
     const metaParts = [equip.tag, equip.linha ? `Linha ${equip.linha}` : null];
     if (equip.tensao_v != null) metaParts.push(`${equip.tensao_v}V`);
     if (equip.corrente_nominal_a != null) metaParts.push(`${equip.corrente_nominal_a}A`);
     const meta = metaParts.filter(Boolean).join(" \u00b7 ");
-
     const checkItens = tipoId ? (itensPorTipo[tipoId] ?? []).filter((i) => i.ativo) : [];
+    const execs = execucoesPorEquip[equip.id] ?? [];
+    const histOpen = historicoAberto[equip.id] ?? false;
 
     return (
       <div key={equip.id} className={`rounded-lg border border-l-[3px] ${accent} bg-card overflow-hidden`}>
@@ -723,13 +1040,10 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
             </div>
           </button>
           <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
-            {/* Badges de planos */}
             {resumo.vencidas > 0 && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">{resumo.vencidas} plan. venc.</span>}
             {resumo.avencer > 0 && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">{resumo.avencer} a vencer</span>}
-            {/* Badge da preventiva */}
             {checklistSt?.tipo === "vencida" && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">Prev. vencida</span>}
             {checklistSt?.tipo === "avencer" && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">Prev. a vencer</span>}
-            {/* Em dia: apenas se tudo ok e há algo a rastrear */}
             {!hasVencida && !hasAvencer && hasAnyPlan && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">Em dia</span>}
             <span className="text-[11px] text-muted-foreground tabular-nums">{planosEquip.length}</span>
             {showClassificar && (
@@ -756,7 +1070,19 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
             {/* ── Preventiva do checklist ── */}
             {tipoId !== null && (
               <div className="px-3.5 py-2.5">
-                <div className="text-[11px] font-semibold text-muted-foreground mb-1.5">Preventiva</div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <div className="text-[11px] font-semibold text-muted-foreground">Preventiva</div>
+                  {canExecutar && tipoAtual && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-6 text-[11px] py-0 px-2 gap-1"
+                      onClick={(e) => { e.stopPropagation(); abrirExecutar(equip, tipoAtual); }}
+                    >
+                      <PlayCircle className="h-3 w-3" /> Executar preventiva
+                    </Button>
+                  )}
+                </div>
                 {tipoAtual && !tipoAtual.intervalo_valor ? (
                   <div className="text-xs text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
                     <AlertTriangle className="h-3.5 w-3.5 shrink-0" /> Defina a periodicidade do tipo primeiro.
@@ -855,6 +1181,28 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
                 })}
               </div>
             )}
+
+            {/* ── Histórico de execuções ── */}
+            {execs.length > 0 && (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setHistoricoAberto((s) => ({ ...s, [equip.id]: !histOpen }))}
+                  className="w-full flex items-center justify-between px-3.5 py-2 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/30 transition-colors"
+                >
+                  <span className="flex items-center gap-1.5 font-medium">
+                    <History className="h-3.5 w-3.5" />
+                    Histórico ({execs.length})
+                  </span>
+                  <ChevronDown className={`h-3.5 w-3.5 transition-transform ${histOpen ? "" : "-rotate-90"}`} />
+                </button>
+                {histOpen && (
+                  <div className="border-t border-border/40 bg-muted/10 divide-y divide-border/30">
+                    {execs.map((ex) => <ExecucaoRow key={ex.id} execucao={ex} />)}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -867,11 +1215,10 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
     const equipsTipo = [..._ativos, ..._inativos];
     const todosTipoItens = itensPorTipo[tipo.id] ?? [];
     const tipoItensLocal = todosTipoItens.filter((i) => mostrarItensInativos || i.ativo);
-    const checklistAberto = checklistsAbertos[tipo.id] !== false; // padrão: aberto
+    const checklistAberto = checklistsAbertos[tipo.id] !== false;
 
     return (
       <div className="space-y-4">
-        {/* Lista de equipamentos */}
         {equipsTipo.length === 0 ? (
           <div className="text-center text-muted-foreground py-10 border rounded-xl text-sm">
             Nenhum equipamento neste tipo.
@@ -882,14 +1229,12 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
           </div>
         )}
 
-        {/* Botao adicionar equip */}
         {isGestor && (
           <Button variant="outline" onClick={abrirAddEquip} className="w-full border-dashed">
             <Plus className="h-4 w-4 mr-1" /> Adicionar equipamento
           </Button>
         )}
 
-        {/* Checklist do tipo (recolhivel, estado por tipo) */}
         <Collapsible
           open={checklistAberto}
           onOpenChange={(open) => setChecklistsAbertos((s) => ({ ...s, [tipo.id]: open }))}
@@ -908,13 +1253,11 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
             </CollapsibleTrigger>
             <CollapsibleContent>
               <div className="border-t">
-                {/* Aviso */}
                 <div className="px-4 py-2 bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 text-xs flex items-center gap-1.5">
                   <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                   Vale para todos os equipamentos deste tipo.
                 </div>
 
-                {/* Periodicidade do checklist */}
                 <div className="px-4 py-2.5 border-t border-border/40">
                   {periEditando === tipo.id ? (
                     <div className="flex items-center gap-2 flex-wrap">
@@ -954,7 +1297,6 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
                   )}
                 </div>
 
-                {/* Toggle inativos — gestor */}
                 {isGestor && todosTipoItens.some((i) => !i.ativo) && (
                   <div className="px-4 py-2 flex items-center gap-2 border-b border-border/40">
                     <button onClick={() => setMostrarItensInativos(!mostrarItensInativos)} className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors">
@@ -964,7 +1306,6 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
                   </div>
                 )}
 
-                {/* Lista — gestor: arrastar + editar + desativar / operador: somente leitura */}
                 {isGestor ? (
                   tipoItensLocal.length === 0 ? (
                     <div className="px-4 py-6 text-center text-sm text-muted-foreground">Nenhum item ainda.</div>
@@ -1000,7 +1341,6 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
                   )
                 )}
 
-                {/* Botão adicionar — gestor */}
                 {isGestor && (
                   <div className="px-3 py-2 border-t border-border/40">
                     <button
@@ -1045,6 +1385,14 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
   if (loading) {
     return <div className="flex items-center justify-center h-64"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>;
   }
+
+  /* ─── Derived for exec dialog ──────────────────────────────────── */
+
+  const execCanConcluir = !!execForm &&
+    !!execForm.executado_por_id &&
+    !!execForm.proxima &&
+    execForm.itens.every((i) => i.resultado !== null) &&
+    execForm.itens.every((i) => i.resultado !== "NC" || i.observacao.trim() !== "");
 
   /* ─── Main render ──────────────────────────────────────────────── */
 
@@ -1409,6 +1757,158 @@ export default function PreventivasManutencao({ isGestor = false }: Props) {
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogClassificar(null)} disabled={saving}>Cancelar</Button>
             <Button onClick={confirmarClassificar} disabled={saving || !tipoClassificar}>{saving && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Confirmar</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ═══ Dialog EXECUTAR PREVENTIVA ════════════════════════════ */}
+      <Dialog
+        open={!!dialogExecutar}
+        onOpenChange={(o) => { if (!o && !savingExec) { setDialogExecutar(null); setExecForm(null); } }}
+      >
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <PlayCircle className="h-5 w-5 text-primary" />
+              Executar Preventiva
+            </DialogTitle>
+            {dialogExecutar && (
+              <DialogDescription asChild>
+                <div className="space-y-0.5 text-left">
+                  <div className="font-medium text-foreground">
+                    {dialogExecutar.equip.nome}
+                    {dialogExecutar.equip.tag && <span className="text-muted-foreground font-normal"> · {dialogExecutar.equip.tag}</span>}
+                    {dialogExecutar.equip.linha && <span className="text-muted-foreground font-normal"> · Linha {dialogExecutar.equip.linha}</span>}
+                  </div>
+                  <div className="text-xs text-muted-foreground flex flex-wrap gap-x-3">
+                    <span>Tipo: <span className="font-medium text-foreground">{dialogExecutar.tipo.nome}</span></span>
+                    {dialogExecutar.equip.tensao_v != null && <span>Tensao: <span className="font-medium text-foreground">{dialogExecutar.equip.tensao_v}V</span></span>}
+                    {dialogExecutar.equip.corrente_nominal_a != null && <span>Corrente nominal: <span className="font-medium text-foreground">{dialogExecutar.equip.corrente_nominal_a}A</span></span>}
+                  </div>
+                </div>
+              </DialogDescription>
+            )}
+          </DialogHeader>
+
+          {execForm && (
+            <div className="max-h-[62vh] overflow-y-auto space-y-4 py-1 pr-1">
+              {/* Data + Executor */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="text-sm font-medium">Data da execucao *</label>
+                  <Input
+                    type="date"
+                    value={execForm.data}
+                    onChange={(e) => {
+                      const data = e.target.value;
+                      const tipo = dialogExecutar?.tipo;
+                      const proxSugerida = tipo?.intervalo_valor && tipo.intervalo_unidade && data
+                        ? calcProxima(data, tipo.intervalo_valor, tipo.intervalo_unidade)
+                        : execForm.proxima;
+                      setExecForm((f) => f ? { ...f, data, proxima: proxSugerida } : f);
+                    }}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-sm font-medium">Executado por *</label>
+                  <Select
+                    value={execForm.executado_por_id}
+                    onValueChange={(v) => {
+                      const op = operadores.find((o) => o.id === v);
+                      setExecForm((f) => f ? { ...f, executado_por_id: v, executado_por_nome: op?.nome ?? "" } : f);
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder={operadores.length === 0 ? "Nenhum tecnico cadastrado" : "Selecione..."} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {operadores.map((o) => (
+                        <SelectItem key={o.id} value={o.id}>{o.nome}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              {/* Itens */}
+              <div className="space-y-1.5">
+                <div className="text-sm font-semibold">
+                  Itens da preventiva
+                  <span className="text-xs font-normal text-muted-foreground ml-2">
+                    {execForm.itens.filter((i) => i.resultado !== null).length}/{execForm.itens.length} respondidos
+                  </span>
+                </div>
+                {execForm.itens.length === 0 ? (
+                  <div className="text-sm text-muted-foreground text-center py-6 border rounded-lg bg-muted/20">
+                    Nenhum item ativo na lista desta preventiva.
+                  </div>
+                ) : (
+                  <div className="border rounded-lg divide-y overflow-hidden">
+                    {execForm.itens.map((item, idx) => (
+                      <ExecItemFormRow
+                        key={item.item_id}
+                        item={item}
+                        correnteNominal={dialogExecutar?.equip.corrente_nominal_a ?? null}
+                        onChange={(updated) => {
+                          setExecForm((f) => {
+                            if (!f) return f;
+                            const newItens = [...f.itens];
+                            newItens[idx] = updated;
+                            return { ...f, itens: newItens };
+                          });
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Observacoes gerais */}
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">Observacoes gerais</label>
+                <Textarea
+                  value={execForm.observacoes}
+                  onChange={(e) => setExecForm((f) => f ? { ...f, observacoes: e.target.value } : f)}
+                  placeholder="Opcional"
+                  rows={2}
+                />
+              </div>
+
+              {/* Proxima preventiva */}
+              <div className="space-y-1.5">
+                <label className="text-sm font-medium">
+                  Proxima preventiva {!dialogExecutar?.tipo.intervalo_valor && <span className="text-destructive">*</span>}
+                </label>
+                <Input
+                  type="date"
+                  value={execForm.proxima}
+                  onChange={(e) => setExecForm((f) => f ? { ...f, proxima: e.target.value } : f)}
+                />
+                {dialogExecutar?.tipo.intervalo_valor ? (
+                  <p className="text-[11px] text-muted-foreground">
+                    Sugerida pela periodicidade ({dialogExecutar.tipo.intervalo_valor} {dialogExecutar.tipo.intervalo_unidade}).
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                    Tipo sem periodicidade definida — informe a proxima data manualmente.
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => { setDialogExecutar(null); setExecForm(null); }}
+              disabled={savingExec}
+            >
+              Cancelar
+            </Button>
+            <Button onClick={concluirPreventiva} disabled={savingExec || !execCanConcluir}>
+              {savingExec && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}
+              Concluir preventiva
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
