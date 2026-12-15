@@ -105,6 +105,7 @@ type DefinirDatasItemEntry = {
   periLabel: string;
   ultima: string;
   proxima: string;
+  preenchidoPorLote: boolean;
 };
 
 type DefinirDatasForm = {
@@ -668,6 +669,7 @@ export default function PreventivasManutencao({ isGestor = false, canExecutar = 
         periLabel,
         ultima: st?.ultima ?? "",
         proxima: st?.proxima ?? "",
+        preenchidoPorLote: false,
       };
     });
     setFormDefinirDatas({ dataGlobal: "", itens: itensForm });
@@ -675,15 +677,20 @@ export default function PreventivasManutencao({ isGestor = false, canExecutar = 
   }
 
   function aplicarDataGlobal() {
-    const { dataGlobal, itens: itensForm } = formDefinirDatas;
+    const { dataGlobal } = formDefinirDatas;
     if (!dataGlobal) return;
     setFormDefinirDatas((f) => ({
       ...f,
-      itens: f.itens.map((it) => ({
-        ...it,
-        ultima: dataGlobal,
-        proxima: it.peri ? somarPeriodicidade(dataGlobal, it.peri.valor, it.peri.unidade) : it.proxima,
-      })),
+      itens: f.itens.map((it) => {
+        // Só preenche itens que ainda não têm ultima definida
+        if (it.ultima) return it;
+        return {
+          ...it,
+          ultima: dataGlobal,
+          proxima: it.peri ? somarPeriodicidade(dataGlobal, it.peri.valor, it.peri.unidade) : "",
+          preenchidoPorLote: true,
+        };
+      }),
     }));
   }
 
@@ -695,6 +702,7 @@ export default function PreventivasManutencao({ isGestor = false, canExecutar = 
         ...it,
         ultima,
         proxima: it.peri && ultima ? somarPeriodicidade(ultima, it.peri.valor, it.peri.unidade) : it.proxima,
+        preenchidoPorLote: false,
       };
       return { ...f, itens };
     });
@@ -1886,9 +1894,9 @@ export default function PreventivasManutencao({ isGestor = false, canExecutar = 
             <DialogDescription>{dialogDefinirDatas?.equip.nome}</DialogDescription>
           </DialogHeader>
           <div className="max-h-[60vh] overflow-y-auto space-y-4 py-1 pr-1">
-            {/* Data global */}
+            {/* Preenchimento em lote */}
             <div className="bg-muted/40 rounded-lg p-3 space-y-2">
-              <div className="text-xs font-semibold text-muted-foreground">Aplicar data unica a todos os itens</div>
+              <div className="text-xs font-semibold text-muted-foreground">Data da ultima execucao</div>
               <div className="flex items-center gap-2">
                 <Input
                   type="date"
@@ -1896,20 +1904,42 @@ export default function PreventivasManutencao({ isGestor = false, canExecutar = 
                   onChange={(e) => setFormDefinirDatas((f) => ({ ...f, dataGlobal: e.target.value }))}
                   className="h-8 text-sm flex-1"
                 />
-                <Button size="sm" variant="outline" className="h-8 text-xs shrink-0" onClick={aplicarDataGlobal} disabled={!formDefinirDatas.dataGlobal}>
-                  Aplicar
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 text-xs shrink-0"
+                  onClick={aplicarDataGlobal}
+                  disabled={!formDefinirDatas.dataGlobal || formDefinirDatas.itens.every((it) => !!it.ultima)}
+                >
+                  Aplicar aos itens sem data
                 </Button>
               </div>
-              <p className="text-[11px] text-muted-foreground">Preenche a "ultima execucao" de todos e calcula a proxima automaticamente.</p>
+              <p className="text-[11px] text-muted-foreground">
+                Preenche apenas os itens que ainda nao tem data. A proxima e calculada automaticamente pela periodicidade.
+              </p>
             </div>
 
             {/* Item list */}
             <div className="space-y-3">
               {formDefinirDatas.itens.map((it, idx) => (
-                <div key={it.item_id} className="border rounded-lg p-3 space-y-2">
+                <div
+                  key={it.item_id}
+                  className={`border rounded-lg p-3 space-y-2 transition-colors ${
+                    it.preenchidoPorLote
+                      ? "border-emerald-400 bg-emerald-50/60 dark:bg-emerald-950/20 dark:border-emerald-700"
+                      : ""
+                  }`}
+                >
                   <div className="flex items-start justify-between gap-2">
                     <span className="text-sm font-medium leading-tight">{it.descricao}</span>
-                    <span className="text-[10px] text-muted-foreground shrink-0 mt-0.5">{it.periLabel}</span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {it.preenchidoPorLote && (
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">
+                          Preenchido
+                        </span>
+                      )}
+                      <span className="text-[10px] text-muted-foreground mt-0.5">{it.periLabel}</span>
+                    </div>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div className="space-y-1">
@@ -1927,8 +1957,11 @@ export default function PreventivasManutencao({ isGestor = false, canExecutar = 
                         type="date"
                         value={it.proxima}
                         onChange={(e) => updateItemProxima(idx, e.target.value)}
-                        className="h-7 text-xs"
+                        className={`h-7 text-xs ${!it.proxima && it.ultima && !it.peri ? "border-amber-400 focus-visible:ring-amber-400" : ""}`}
                       />
+                      {!it.proxima && it.ultima && !it.peri && (
+                        <p className="text-[10px] text-amber-600 dark:text-amber-400">Sem periodicidade — informe manualmente.</p>
+                      )}
                     </div>
                   </div>
                 </div>
