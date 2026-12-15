@@ -5,7 +5,8 @@ import { baixarEstoqueOP, verificarEstoqueOP, baixarEstoqueAcerto } from "@/lib/
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "@/hooks/use-toast";
 import { parseObsLinhaItems, formatObsLinha, parseObsItems, formatObsLine } from "@/lib/obsUtils";
-import { formatKg, calcEmbalagens, formatEmbalagens, type EmbalagemLinha } from "@/lib/utils";
+import { formatKg, calcEmbalagens, formatEmbalagens, getClasse, type EmbalagemLinha } from "@/lib/utils";
+import { AdtValidadeDialog } from "@/components/AdtValidadeDialog";
 import { MarcaBadge } from "@/components/MarcaBadge";
 import { StatusBadge } from "@/components/StatusBadge";
 import { CheckCircle2, XCircle, Loader2, ShieldCheck, Pencil, Plus, Printer, Trash2, RotateCcw } from "lucide-react";
@@ -94,6 +95,7 @@ export default function PainelLiberacao() {
   const [confirmImpressaoProducao, setConfirmImpressaoProducao] = useState<{
     ordem: any; volumes: EmbalagemLinha[]; dataProd: string;
   } | null>(null);
+  const [adtDialog, setAdtDialog] = useState<{ lote: string; dataProdISO: string; onConfirm: (v: string) => void } | null>(null);
   const [acertoItens, setAcertoItens] = useState<Record<string, { materia_prima: string; quantidade_kg: number }[]>>({});
   useEffect(() => {
     const acertoIds = ordens.filter((o: any) => o.eh_acerto).map((o) => o.id);
@@ -585,6 +587,10 @@ export default function PainelLiberacao() {
     }
 
     const hoje = new Date().toISOString().split("T")[0];
+    // data_reprovacao = data do último registro de produção reprovado; fallback: hoje
+    const dataReprovacao = regs.length > 0
+      ? regs.reduce((max: string, r: any) => (r.data && r.data > max ? r.data : max), regs[0].data as string)
+      : hoje;
     const { error } = await supabase
       .from("ordens")
       .update({
@@ -595,7 +601,7 @@ export default function PainelLiberacao() {
         hora_fim: null,
         obs_linha: null,
         data_programacao: hoje,
-        data_reprovacao: hoje,
+        data_reprovacao: dataReprovacao,
         tipo_reprovacao: "reprocesso",
       } as any)
       .eq("id", ordem.id);
@@ -686,6 +692,10 @@ export default function PainelLiberacao() {
     }
 
     const hoje = new Date().toISOString().split("T")[0];
+    // data_reprovacao = data do último registro de produção reprovado; fallback: hoje
+    const dataReprovacao = regs.length > 0
+      ? regs.reduce((max: string, r: any) => (r.data && r.data > max ? r.data : max), regs[0].data as string)
+      : hoje;
     const raw = qtdReal[ordem.id] ?? "";
     const parsed = parseFloat(raw.replace(",", "."));
 
@@ -696,7 +706,7 @@ export default function PainelLiberacao() {
         status: "concluido",
         data_conclusao: new Date().toISOString(),
         motivo_reprovacao: motivoReprovacao.trim() || null,
-        data_reprovacao: hoje,
+        data_reprovacao: dataReprovacao,
         tipo_reprovacao: "descarte",
         ...(isNaN(parsed) ? {} : { quantidade_real: parsed }),
       } as any)
@@ -1221,8 +1231,16 @@ export default function PainelLiberacao() {
                         : ordem.data_conclusao
                         ? new Date(ordem.data_conclusao).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
                         : new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
-                      const { imprimirEtiquetaLiberacao } = await import('@/lib/printEtiqueta');
-                      await imprimirEtiquetaLiberacao({ produto: ordem.produto, marca: ordem.marca, lote: ordem.lote, quantidade: peso, dataProd });
+                      const doPrint = async (validade?: string) => {
+                        const { imprimirEtiquetaLiberacao } = await import('@/lib/printEtiqueta');
+                        await imprimirEtiquetaLiberacao({ produto: ordem.produto, marca: ordem.marca, lote: ordem.lote, quantidade: peso, dataProd, validade });
+                      };
+                      if (getClasse(ordem.produto) === 'ADT') {
+                        const iso = (() => { const [d, m, y] = dataProd.split('/'); return `${y}-${m}-${d}`; })();
+                        setAdtDialog({ lote: ordem.lote, dataProdISO: iso, onConfirm: (v) => { setAdtDialog(null); doPrint(v); } });
+                      } else {
+                        await doPrint();
+                      }
                     }}
                   >
                     <Printer className="mr-1 h-4 w-4" />
@@ -1662,11 +1680,19 @@ export default function PainelLiberacao() {
                 if (!confirmImpressaoProducao) return;
                 const { ordem, volumes, dataProd } = confirmImpressaoProducao;
                 setConfirmImpressaoProducao(null);
-                const { imprimirEtiquetasProducao } = await import('@/lib/printEtiqueta');
-                await imprimirEtiquetasProducao(
-                  { produto: ordem.produto, marca: ordem.marca, lote: ordem.lote, dataProd },
-                  volumes,
-                );
+                const doPrint = async (validade?: string) => {
+                  const { imprimirEtiquetasProducao } = await import('@/lib/printEtiqueta');
+                  await imprimirEtiquetasProducao(
+                    { produto: ordem.produto, marca: ordem.marca, lote: ordem.lote, dataProd, validade },
+                    volumes,
+                  );
+                };
+                if (getClasse(ordem.produto) === 'ADT') {
+                  const iso = (() => { const [d, m, y] = dataProd.split('/'); return `${y}-${m}-${d}`; })();
+                  setAdtDialog({ lote: ordem.lote, dataProdISO: iso, onConfirm: (v) => { setAdtDialog(null); doPrint(v); } });
+                } else {
+                  await doPrint();
+                }
               }}
             >
               Imprimir
@@ -1918,6 +1944,16 @@ export default function PainelLiberacao() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {adtDialog && (
+        <AdtValidadeDialog
+          open={true}
+          lote={adtDialog.lote}
+          dataProdISO={adtDialog.dataProdISO}
+          onConfirm={adtDialog.onConfirm}
+          onCancel={() => setAdtDialog(null)}
+        />
+      )}
     </div>
   );
 }

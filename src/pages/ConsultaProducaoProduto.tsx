@@ -4,8 +4,9 @@ import { format, parseISO } from 'date-fns';
 import { supabase } from '@/integrations/supabase/client';
 import { StatusBadge } from '@/components/StatusBadge';
 import { MarcaBadge } from '@/components/MarcaBadge';
-import { cn, formatKg, parseHoras, calcEmbalagens, type EmbalagemLinha } from '@/lib/utils';
+import { cn, formatKg, parseHoras, calcEmbalagens, getClasse, type EmbalagemLinha } from '@/lib/utils';
 import { parseObsItems } from '@/lib/obsUtils';
+import { AdtValidadeDialog } from '@/components/AdtValidadeDialog';
 
 // ── Tipos ────────────────────────────────────────────────────────────────────
 
@@ -213,6 +214,7 @@ export function OrdemCard({ ordem }: { ordem: Ordem }) {
   const [detalhes, setDetalhes]     = useState<Detalhes | null>(null);
   const [loadingDet, setLoadingDet] = useState(false);
   const [confirmVolumes, setConfirmVolumes] = useState<{ volumes: EmbalagemLinha[]; dataProd: string } | null>(null);
+  const [adtDialog, setAdtDialog] = useState<{ lote: string; dataProdISO: string; onConfirm: (v: string) => void } | null>(null);
   const carregado = useRef(false);
 
   // Busca detalhes apenas na primeira expansão
@@ -353,8 +355,16 @@ export function OrdemCard({ ordem }: { ordem: Ordem }) {
                 : ordem.data_conclusao
                 ? new Date(ordem.data_conclusao).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
                 : new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
-              const { imprimirEtiquetaLiberacao } = await import('@/lib/printEtiqueta');
-              await imprimirEtiquetaLiberacao({ produto: ordem.produto, marca: ordem.marca, lote: ordem.lote, quantidade: peso, dataProd });
+              const doPrint = async (validade?: string) => {
+                const { imprimirEtiquetaLiberacao } = await import('@/lib/printEtiqueta');
+                await imprimirEtiquetaLiberacao({ produto: ordem.produto, marca: ordem.marca, lote: ordem.lote, quantidade: peso, dataProd, validade });
+              };
+              if (getClasse(ordem.produto) === 'ADT') {
+                const iso = (() => { const [d, m, y] = dataProd.split('/'); return `${y}-${m}-${d}`; })();
+                setAdtDialog({ lote: ordem.lote, dataProdISO: iso, onConfirm: (v) => { setAdtDialog(null); doPrint(v); } });
+              } else {
+                await doPrint();
+              }
             }}
           >
             <Printer className="h-3.5 w-3.5" />
@@ -422,11 +432,19 @@ export function OrdemCard({ ordem }: { ordem: Ordem }) {
                   onClick={async () => {
                     const snap = confirmVolumes;
                     setConfirmVolumes(null);
-                    const { imprimirEtiquetasProducao } = await import('@/lib/printEtiqueta');
-                    await imprimirEtiquetasProducao(
-                      { produto: ordem.produto, marca: ordem.marca, lote: ordem.lote, dataProd: snap.dataProd },
-                      snap.volumes,
-                    );
+                    const doPrint = async (validade?: string) => {
+                      const { imprimirEtiquetasProducao } = await import('@/lib/printEtiqueta');
+                      await imprimirEtiquetasProducao(
+                        { produto: ordem.produto, marca: ordem.marca, lote: ordem.lote, dataProd: snap.dataProd, validade },
+                        snap.volumes,
+                      );
+                    };
+                    if (getClasse(ordem.produto) === 'ADT') {
+                      const iso = (() => { const [d, m, y] = snap.dataProd.split('/'); return `${y}-${m}-${d}`; })();
+                      setAdtDialog({ lote: ordem.lote, dataProdISO: iso, onConfirm: (v) => { setAdtDialog(null); doPrint(v); } });
+                    } else {
+                      await doPrint();
+                    }
                   }}
                 >
                   Imprimir
@@ -534,6 +552,16 @@ export function OrdemCard({ ordem }: { ordem: Ordem }) {
           </div>
         </div>
       </div>
+
+      {adtDialog && (
+        <AdtValidadeDialog
+          open={true}
+          lote={adtDialog.lote}
+          dataProdISO={adtDialog.dataProdISO}
+          onConfirm={adtDialog.onConfirm}
+          onCancel={() => setAdtDialog(null)}
+        />
+      )}
     </div>
   );
 }

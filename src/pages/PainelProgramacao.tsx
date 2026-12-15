@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useFormula } from "@/hooks/useFormula";
-import { formatKg, sortOrdens, cn } from "@/lib/utils";
+import { formatKg, sortOrdens, cn, getClasse } from "@/lib/utils";
 import { diasUteis, proximoDiaUtil } from "@/lib/diasUteis";
 import { avancarOPNaFrenteDoDia, getNextPosicao } from "@/lib/recalcularPosicoes";
 import { parseObsItems, formatObsLine } from "@/lib/obsUtils";
@@ -792,6 +792,7 @@ export default function PainelProgramacao() {
   const [etiqPeso, setEtiqPeso] = useState('25');
   const [etiqQtdManual, setEtiqQtdManual] = useState(false);
   const [etiqDataProd, setEtiqDataProd] = useState('');
+  const [etiqValidade, setEtiqValidade] = useState('');
 
   // Modal parada avulsa (gestor)
   const [modalParadaAvulsaAberto, setModalParadaAvulsaAberto] = useState(false);
@@ -837,8 +838,8 @@ export default function PainelProgramacao() {
     if (showLoading) setLoading(true);
     const fields = "id, produto, lote, quantidade, quantidade_real, status, posicao, linha, balanca, formula_id, tamanho_batelada, obs, obs_linha, obs_laboratorio, marca, requer_mistura, data_programacao, data_emissao, programacao_confirmada, criado_em, motivo_reprovacao, data_reprovacao, tipo_op, hora_inicio, linha_iniciada, liberada_linha, finalizacao_pendente";
 
-    // Round-trip 1: OPs programadas + IDs de ordens com registros nesta data + OPs reprovadas nesta data (paralelo)
-    const [{ data: programadas }, { data: regsHoje }, { data: reprovadas }] = await Promise.all([
+    // Round-trip 1: OPs programadas + IDs de ordens com registros nesta data (paralelo)
+    const [{ data: programadas }, { data: regsHoje }] = await Promise.all([
       supabase
         .from("ordens")
         .select(fields)
@@ -849,26 +850,16 @@ export default function PainelProgramacao() {
         .from("registros_diarios")
         .select("ordem_id")
         .eq("data", dataSel),
-      (supabase as any)
-        .from("ordens")
-        .select(fields)
-        .eq("data_reprovacao", dataSel)
-        .not("motivo_reprovacao", "is", null)
-        .not("linha", "is", null),
     ]);
 
     const programadasIds = new Set((programadas ?? []).map((o: any) => o.id));
 
-    // OPs reprovadas neste dia que não estão já nas programadas (ghost cards vermelhos)
-    const reprovadasExtras = (reprovadas ?? []).filter((o: any) => !programadasIds.has(o.id)) as Ordem[];
-    const reprovadasExtrasIds = new Set(reprovadasExtras.map((o) => o.id));
-
-    // IDs de ordens com registros neste dia, excluindo já conhecidos
+    // IDs de ordens com registros neste dia, excluindo já programadas
     const extraIdsFromRegs = [...new Set((regsHoje ?? []).map((r: any) => r.ordem_id))]
-      .filter((id: string) => !programadasIds.has(id) && !reprovadasExtrasIds.has(id));
+      .filter((id: string) => !programadasIds.has(id));
 
     // Round-trip 2: extra OPs (com regs mas não programadas) + registros de TODAS as ordens em paralelo
-    const allIds = [...programadasIds, ...reprovadasExtrasIds, ...extraIdsFromRegs];
+    const allIds = [...programadasIds, ...extraIdsFromRegs];
     const [extraResult, allRegsResult] = await Promise.all([
       extraIdsFromRegs.length > 0
         ? supabase.from("ordens").select(fields).in("id", extraIdsFromRegs).not("linha", "is", null)
@@ -882,7 +873,7 @@ export default function PainelProgramacao() {
         : Promise.resolve({ data: [] as any[] }),
     ]);
 
-    const extraOrdens = [...reprovadasExtras, ...(extraResult.data ?? [])] as Ordem[];
+    const extraOrdens = (extraResult.data ?? []) as Ordem[];
     const all = [...(programadas ?? []) as Ordem[], ...extraOrdens];
     const deduped = [...new Map(all.map((o) => [o.id, o])).values()];
 
@@ -898,7 +889,6 @@ export default function PainelProgramacao() {
       if (o.status !== "concluido" && o.status !== "aguardando_liberacao") return true;
       const diasComRegistro = new Set((regsPorOrdem[o.id] ?? []).map((r: any) => r.data));
       if (diasComRegistro.size === 0) return true; // concluída direto, sem registros: fica pela data programada
-      if (o.data_reprovacao === dataSel) return true; // reprovada nesse dia — aparece como card vermelho
       return diasComRegistro.has(dataSel);
     });
 
@@ -1987,6 +1977,7 @@ export default function PainelProgramacao() {
                       setEtiqPeso('25');
                       setEtiqQtdManual(false);
                       setEtiqQtd(String(Math.floor(ordem.quantidade / 25)));
+                      setEtiqValidade('');
                       setEtiqDataProd(ordem.data_programacao);
                     }}
                     isMobile={isMobile}
@@ -2943,6 +2934,19 @@ export default function PainelProgramacao() {
                       className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
                     />
                   </div>
+                  {getClasse(confirmEtiquetasAntecipadas?.produto) === 'ADT' && (
+                    <div className="space-y-1">
+                      <label className="text-sm font-medium">Data de validade <span className="text-destructive">*</span></label>
+                      <input
+                        type="date"
+                        value={etiqValidade}
+                        min={etiqDataProd || undefined}
+                        onChange={(e) => setEtiqValidade(e.target.value)}
+                        className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                      />
+                      <p className="text-xs text-muted-foreground">Produto ADT — informe a data de validade a imprimir na etiqueta.</p>
+                    </div>
+                  )}
                   {etiqQtd && Number(etiqQtd) > 0 && pesoValido && (
                     <p className="text-sm text-muted-foreground rounded-md bg-muted px-3 py-2">
                       Serão impressas <span className="font-semibold text-foreground">{etiqQtd}</span> etiqueta{Number(etiqQtd) !== 1 ? 's' : ''} de <span className="font-semibold text-foreground">{pesoFmt} kg</span>.
@@ -2959,13 +2963,19 @@ export default function PainelProgramacao() {
             <Button
               disabled={(() => {
                 const pesoNum = parseFloat(etiqPeso.replace(',', '.'));
-                return !etiqQtd || Number(etiqQtd) <= 0 || !etiqDataProd || isNaN(pesoNum) || pesoNum <= 0;
+                const isAdt = getClasse(confirmEtiquetasAntecipadas?.produto) === 'ADT';
+                const validadeOk = !isAdt || (!!etiqValidade && (!etiqDataProd || etiqValidade >= etiqDataProd));
+                return !etiqQtd || Number(etiqQtd) <= 0 || !etiqDataProd || isNaN(pesoNum) || pesoNum <= 0 || !validadeOk;
               })()}
               onClick={async () => {
                 if (!confirmEtiquetasAntecipadas) return;
                 const pesoNum = parseFloat(etiqPeso.replace(',', '.'));
                 const [y, m, d] = etiqDataProd.split('-');
                 const dataProdFmt = `${d}/${m}/${y}`;
+                const isAdt = getClasse(confirmEtiquetasAntecipadas.produto) === 'ADT';
+                const validadeFmt = isAdt && etiqValidade
+                  ? (() => { const [vy, vm, vd] = etiqValidade.split('-'); return `${vd}/${vm}/${vy}`; })()
+                  : undefined;
                 setConfirmEtiquetasAntecipadas(null);
                 const { imprimirEtiquetasProducao } = await import('@/lib/printEtiqueta');
                 await imprimirEtiquetasProducao(
@@ -2974,6 +2984,7 @@ export default function PainelProgramacao() {
                     marca: confirmEtiquetasAntecipadas.marca,
                     lote: confirmEtiquetasAntecipadas.lote,
                     dataProd: dataProdFmt,
+                    validade: validadeFmt,
                   },
                   [{ qty: Number(etiqQtd), peso: pesoNum }],
                 );

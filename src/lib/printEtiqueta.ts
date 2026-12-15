@@ -19,6 +19,7 @@ export interface EtiquetaLiberacaoPDFData {
   lote: string | number;
   quantidade: number;
   dataProd: string; // dd/mm/aaaa
+  validade?: string; // dd/mm/aaaa — se fornecida sobrescreve o cálculo automático
 }
 
 const fmtKg0 = (n: number) =>
@@ -257,7 +258,7 @@ function renderPaginaLiberacao(
     doc.text(value, cx, center + 5, { align: "center" });
   };
 
-  const validade = getClasse(data.produto) === "ADT" ? "12 meses" : "24 meses";
+  const validade = data.validade ?? "24 meses";
 
   drawCell("LOTE",       String(data.lote),                 leftX,  r1c);
   drawCell("PESO LÍQUIDO", `${formatKg(data.quantidade)} kg`, leftX,  r2c);
