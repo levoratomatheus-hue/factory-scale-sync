@@ -190,10 +190,6 @@ const emptyManutForm = {
   ultima_execucao: "",
 };
 
-const emptyEquipForm = {
-  nome: "", tag: "", linha: "", setor: "", tensao_v: "", corrente_nominal_a: "", observacoes: "", status: "ativo",
-};
-
 const emptyItemForm = {
   descricao: "", categoria: "inspecao", medicao_trifasica: false,
   intervalo_valor: "", intervalo_unidade: "meses" as "dias" | "semanas" | "meses",
@@ -462,11 +458,9 @@ export default function PreventivasManutencao({ isGestor = false, canExecutar = 
   const [formManut, setFormManut] = useState({ ...emptyManutForm });
   const [excluirManut, setExcluirManut] = useState<Preventiva | null>(null);
 
-  const [dialogEquip, setDialogEquip] = useState(false);
-  const [editandoEquip, setEditandoEquip] = useState<Equipamento | null>(null);
-  const [formEquip, setFormEquip] = useState({ ...emptyEquipForm });
-  const [dialogEquipTab, setDialogEquipTab] = useState<"criar" | "existente">("criar");
-  const [equipExistenteSel, setEquipExistenteSel] = useState("");
+  const [dialogVincular, setDialogVincular] = useState(false);
+  const [vincularSel, setVincularSel] = useState("");
+  const [confirmMoverEquip, setConfirmMoverEquip] = useState<Equipamento | null>(null);
 
   const [dialogTipo, setDialogTipo] = useState(false);
   const [editandoTipo, setEditandoTipo] = useState<PreventivaTipo | null>(null);
@@ -582,9 +576,9 @@ export default function PreventivasManutencao({ isGestor = false, canExecutar = 
     [equipamentos],
   );
 
-  const equipDisponiveis = useMemo(
-    () => equipamentos.filter((e) => !e.tipo_id && (!e.tem_preventiva || e.status === "ativo")),
-    [equipamentos],
+  const equipParaVincular = useMemo(
+    () => equipamentos.filter((e) => e.status === "ativo" && e.tipo_id !== abaAtiva),
+    [equipamentos, abaAtiva],
   );
 
   /* ─── Label helper ─────────────────────────────────────────────── */
@@ -750,81 +744,40 @@ export default function PreventivasManutencao({ isGestor = false, canExecutar = 
     fetchData();
   }
 
-  /* ─── Equipamento CRUD ─────────────────────────────────────────── */
+  /* ─── Equipamento — vincular / desvincular / desativar ─────────── */
 
-  function abrirAddEquip() {
-    setEditandoEquip(null);
-    setFormEquip({ ...emptyEquipForm });
-    setDialogEquipTab("criar");
-    setEquipExistenteSel("");
-    setDialogEquip(true);
+  async function salvarVinculo(equipId: string) {
+    if (abaAtiva === "sem_tipo") return;
+    setSaving(true);
+    const { error } = await supabase.from("equipamentos").update(
+      { tipo_id: abaAtiva, tem_preventiva: true } as any
+    ).eq("id", equipId);
+    setSaving(false);
+    if (error) { toast({ title: "Erro ao vincular", description: error.message, variant: "destructive" }); return; }
+    toast({ title: "Equipamento vinculado" });
+    setDialogVincular(false);
+    setVincularSel("");
+    setConfirmMoverEquip(null);
+    fetchData();
   }
 
-  function abrirEditarEquip(eq: Equipamento) {
-    setEditandoEquip(eq);
-    setFormEquip({
-      nome: eq.nome,
-      tag: eq.tag ?? "",
-      linha: eq.linha != null ? String(eq.linha) : "",
-      setor: eq.setor ?? "",
-      tensao_v: eq.tensao_v != null ? String(eq.tensao_v) : "",
-      corrente_nominal_a: eq.corrente_nominal_a != null ? String(eq.corrente_nominal_a) : "",
-      observacoes: eq.observacoes ?? "",
-      status: eq.status ?? "ativo",
-    });
-    setDialogEquipTab("criar");
-    setDialogEquip(true);
-  }
-
-  async function salvarEquip() {
-    if (!isGestor) return;
-    if (editandoEquip) {
-      if (!formEquip.nome.trim()) { toast({ title: "Nome obrigatorio", variant: "destructive" }); return; }
-      setSaving(true);
-      const payload: any = {
-        nome: formEquip.nome.trim(),
-        tag: formEquip.tag.trim() || null,
-        linha: formEquip.linha ? parseInt(formEquip.linha) : null,
-        setor: formEquip.setor.trim() || null,
-        tensao_v: formEquip.tensao_v ? parseFloat(formEquip.tensao_v) : null,
-        corrente_nominal_a: formEquip.corrente_nominal_a ? parseFloat(formEquip.corrente_nominal_a) : null,
-        observacoes: formEquip.observacoes.trim() || null,
-        status: formEquip.status,
-      };
-      const { error } = await supabase.from("equipamentos").update(payload).eq("id", editandoEquip.id);
-      setSaving(false);
-      if (error) { toast({ title: "Erro ao salvar", description: error.message, variant: "destructive" }); return; }
-      toast({ title: "Equipamento atualizado" });
-    } else if (dialogEquipTab === "criar") {
-      if (!formEquip.nome.trim()) { toast({ title: "Nome obrigatorio", variant: "destructive" }); return; }
-      setSaving(true);
-      const tipoId = abaAtiva !== "sem_tipo" ? abaAtiva : null;
-      const payload: any = {
-        nome: formEquip.nome.trim(),
-        tag: formEquip.tag.trim() || null,
-        linha: formEquip.linha ? parseInt(formEquip.linha) : null,
-        setor: formEquip.setor.trim() || null,
-        tensao_v: formEquip.tensao_v ? parseFloat(formEquip.tensao_v) : null,
-        corrente_nominal_a: formEquip.corrente_nominal_a ? parseFloat(formEquip.corrente_nominal_a) : null,
-        observacoes: formEquip.observacoes.trim() || null,
-        status: "ativo",
-        tem_preventiva: true,
-        tipo_id: tipoId,
-      };
-      const { error } = await supabase.from("equipamentos").insert(payload);
-      setSaving(false);
-      if (error) { toast({ title: "Erro ao criar", description: error.message, variant: "destructive" }); return; }
-      toast({ title: "Equipamento criado" });
-    } else {
-      if (!equipExistenteSel) { toast({ title: "Selecione um equipamento", variant: "destructive" }); return; }
-      setSaving(true);
-      const tipoId = abaAtiva !== "sem_tipo" ? abaAtiva : null;
-      const { error } = await supabase.from("equipamentos").update({ tipo_id: tipoId, tem_preventiva: true } as any).eq("id", equipExistenteSel);
-      setSaving(false);
-      if (error) { toast({ title: "Erro ao vincular", description: error.message, variant: "destructive" }); return; }
-      toast({ title: "Equipamento vinculado" });
+  function vincularEquip() {
+    if (!vincularSel) return;
+    const equip = equipamentos.find((e) => e.id === vincularSel);
+    if (!equip) return;
+    if (equip.tipo_id && equip.tipo_id !== abaAtiva) {
+      setConfirmMoverEquip(equip);
+      return;
     }
-    setDialogEquip(false);
+    salvarVinculo(equip.id);
+  }
+
+  async function desvinularEquip(eq: Equipamento) {
+    setSaving(true);
+    const { error } = await supabase.from("equipamentos").update({ tipo_id: null } as any).eq("id", eq.id);
+    setSaving(false);
+    if (error) { toast({ title: "Erro ao desvincular", description: error.message, variant: "destructive" }); return; }
+    toast({ title: "Equipamento desvinculado do tipo" });
     fetchData();
   }
 
@@ -1168,7 +1121,7 @@ export default function PreventivasManutencao({ isGestor = false, canExecutar = 
                     <button className="p-1 rounded-md hover:bg-muted text-muted-foreground"><MoreVertical className="h-4 w-4" /></button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem onClick={() => abrirEditarEquip(equip)}>Editar</DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => desvinularEquip(equip)}>Desvincular do tipo</DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
               )}
@@ -1238,7 +1191,7 @@ export default function PreventivasManutencao({ isGestor = false, canExecutar = 
                   <button className="p-1 rounded-md hover:bg-muted text-muted-foreground"><MoreVertical className="h-4 w-4" /></button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem onClick={() => abrirEditarEquip(equip)}>Editar</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => desvinularEquip(equip)}>Desvincular do tipo</DropdownMenuItem>
                   {equip.status === "ativo" && <DropdownMenuItem onClick={() => desativarEquip(equip)} className="text-destructive">Desativar</DropdownMenuItem>}
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -1408,8 +1361,8 @@ export default function PreventivasManutencao({ isGestor = false, canExecutar = 
         )}
 
         {isGestor && (
-          <Button variant="outline" onClick={abrirAddEquip} className="w-full border-dashed">
-            <Plus className="h-4 w-4 mr-1" /> Adicionar equipamento
+          <Button variant="outline" onClick={() => { setVincularSel(""); setDialogVincular(true); }} className="w-full border-dashed">
+            <Plus className="h-4 w-4 mr-1" /> Vincular equipamento
           </Button>
         )}
 
@@ -1676,97 +1629,63 @@ export default function PreventivasManutencao({ isGestor = false, canExecutar = 
         </DialogContent>
       </Dialog>
 
-      {/* Dialog equipamento (criar novo / usar existente / editar) */}
-      <Dialog open={dialogEquip} onOpenChange={(o) => { if (!o) { setDialogEquip(false); setEditandoEquip(null); } }}>
-        <DialogContent className="max-w-md">
+      {/* Dialog vincular equipamento */}
+      <Dialog open={dialogVincular} onOpenChange={(o) => { if (!o) { setDialogVincular(false); setVincularSel(""); } }}>
+        <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>{editandoEquip ? "Editar equipamento" : "Adicionar equipamento"}</DialogTitle>
-            <DialogDescription>{editandoEquip ? "Altere os dados do equipamento." : "Crie um novo equipamento ou vincule um existente."}</DialogDescription>
+            <DialogTitle>Vincular equipamento</DialogTitle>
+            <DialogDescription>
+              Associa um equipamento existente ao tipo {tiposAtivos.find((t) => t.id === abaAtiva)?.nome ?? ""}.
+            </DialogDescription>
           </DialogHeader>
-
-          {!editandoEquip && (
-            <div className="flex border-b mb-2">
-              <button
-                onClick={() => setDialogEquipTab("criar")}
-                className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${dialogEquipTab === "criar" ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}
-              >
-                Criar novo
-              </button>
-              <button
-                onClick={() => setDialogEquipTab("existente")}
-                className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${dialogEquipTab === "existente" ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}
-              >
-                Usar existente
-              </button>
-            </div>
-          )}
-
-          {(editandoEquip || dialogEquipTab === "criar") ? (
-            <div className="space-y-3 py-1">
-              <div className="space-y-1.5">
-                <label className="text-sm font-medium">Nome *</label>
-                <Input value={formEquip.nome} onChange={(e) => setFormEquip((f) => ({ ...f, nome: e.target.value }))} placeholder="Ex.: Motor Bomba 01" />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label className="text-sm font-medium">Tag</label>
-                  <Input value={formEquip.tag} onChange={(e) => setFormEquip((f) => ({ ...f, tag: e.target.value }))} placeholder="EQP-001" />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-sm font-medium">Linha</label>
-                  <Input type="number" value={formEquip.linha} onChange={(e) => setFormEquip((f) => ({ ...f, linha: e.target.value }))} placeholder="1" min={1} />
-                </div>
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-sm font-medium">Setor</label>
-                <Input value={formEquip.setor} onChange={(e) => setFormEquip((f) => ({ ...f, setor: e.target.value }))} placeholder="Producao" />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label className="text-sm font-medium">Tensao (V)</label>
-                  <Input type="number" step="0.1" value={formEquip.tensao_v} onChange={(e) => setFormEquip((f) => ({ ...f, tensao_v: e.target.value }))} placeholder="220" />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-sm font-medium">Corrente nominal (A)</label>
-                  <Input type="number" step="0.1" value={formEquip.corrente_nominal_a} onChange={(e) => setFormEquip((f) => ({ ...f, corrente_nominal_a: e.target.value }))} placeholder="10.5" />
-                </div>
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-sm font-medium">Observacoes</label>
-                <Textarea value={formEquip.observacoes} onChange={(e) => setFormEquip((f) => ({ ...f, observacoes: e.target.value }))} placeholder="Opcional" rows={2} />
-              </div>
-              {editandoEquip && (
-                <div className="space-y-1.5">
-                  <label className="text-sm font-medium">Status</label>
-                  <div className="flex gap-3">
-                    {["ativo", "inativo"].map((s) => (
-                      <label key={s} className="flex items-center gap-2 cursor-pointer">
-                        <input type="radio" name="equip-status" value={s} checked={formEquip.status === s} onChange={() => setFormEquip((f) => ({ ...f, status: s }))} className="accent-primary" />
-                        <span className="text-sm capitalize">{s === "ativo" ? "Ativo" : "Inativo"}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="py-1">
-              <Select value={equipExistenteSel} onValueChange={setEquipExistenteSel}>
+          <div className="py-1">
+            {equipParaVincular.length === 0 ? (
+              <p className="text-sm text-muted-foreground text-center py-4">
+                Cadastre o equipamento no Cadastro de Equipamentos primeiro.
+              </p>
+            ) : (
+              <Select value={vincularSel} onValueChange={setVincularSel}>
                 <SelectTrigger><SelectValue placeholder="Selecione o equipamento" /></SelectTrigger>
                 <SelectContent>
-                  {equipDisponiveis.length === 0 ? (
-                    <div className="px-3 py-2 text-sm text-muted-foreground">Nenhum equipamento disponivel.</div>
-                  ) : equipDisponiveis.map((e) => (
-                    <SelectItem key={e.id} value={e.id}>{labelEquip(e)}</SelectItem>
-                  ))}
+                  {equipParaVincular.map((e) => {
+                    const tipoAtualNome = e.tipo_id ? (tipos.find((t) => t.id === e.tipo_id)?.nome ?? "outro tipo") : null;
+                    return (
+                      <SelectItem key={e.id} value={e.id}>
+                        <span>{labelEquip(e)}</span>
+                        {tipoAtualNome && (
+                          <span className="text-muted-foreground ml-1.5">({tipoAtualNome})</span>
+                        )}
+                      </SelectItem>
+                    );
+                  })}
                 </SelectContent>
               </Select>
-            </div>
-          )}
-
+            )}
+          </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDialogEquip(false)} disabled={saving}>Cancelar</Button>
-            <Button onClick={salvarEquip} disabled={saving}>{saving && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Salvar</Button>
+            <Button variant="outline" onClick={() => setDialogVincular(false)} disabled={saving}>Cancelar</Button>
+            <Button onClick={vincularEquip} disabled={saving || !vincularSel}>
+              {saving && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Vincular
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog confirmar mover equipamento de tipo */}
+      <Dialog open={!!confirmMoverEquip} onOpenChange={(o) => { if (!o) setConfirmMoverEquip(null); }}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Mover equipamento?</DialogTitle>
+            <DialogDescription>
+              <strong>{confirmMoverEquip?.nome}</strong> esta no tipo &ldquo;{tipos.find((t) => t.id === confirmMoverEquip?.tipo_id)?.nome ?? "outro tipo"}&rdquo;.
+              Deseja mover para &ldquo;{tiposAtivos.find((t) => t.id === abaAtiva)?.nome}&rdquo;?
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmMoverEquip(null)} disabled={saving}>Cancelar</Button>
+            <Button onClick={() => confirmMoverEquip && salvarVinculo(confirmMoverEquip.id)} disabled={saving}>
+              {saving && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Mover
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
