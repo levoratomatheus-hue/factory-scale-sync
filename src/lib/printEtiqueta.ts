@@ -149,7 +149,7 @@ export async function imprimirEtiqueta(data: EtiquetaData) {
   doc.line(colMid, sepY + 2, colMid, H - PAD);
 
   drawCell("LOTE",       String(data.lote),                leftX,  rowTopLabelY, rowTopValueY);
-  drawCell("QUANTIDADE", `${fmtKg0(data.quantidade)} kg`,  leftX,  rowBotLabelY, rowBotValueY);
+  drawCell("PESO LÍQUIDO", `${fmtKg0(data.quantidade)} kg`,  leftX,  rowBotLabelY, rowBotValueY);
 
   const batValue = nBateladas && data.tamanhoBatelada
     ? `${nBateladas}× ${fmtKg0(data.tamanhoBatelada)} kg`
@@ -260,7 +260,7 @@ function renderPaginaLiberacao(
   const validade = getClasse(data.produto) === "ADT" ? "12 meses" : "24 meses";
 
   drawCell("LOTE",       String(data.lote),                 leftX,  r1c);
-  drawCell("QUANTIDADE", `${formatKg(data.quantidade)} kg`, leftX,  r2c);
+  drawCell("PESO LÍQUIDO", `${formatKg(data.quantidade)} kg`, leftX,  r2c);
   drawCell("DATA FAB.",  data.dataProd,                     rightX, r1c);
   drawCell("VALIDADE",   validade,                          rightX, r2c);
 }
