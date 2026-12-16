@@ -5,7 +5,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
-import { Loader2, Plus, CalendarDays, ChevronDown, Lock, Unlock, Trash2, Printer, Users, X, Eye, PenLine } from 'lucide-react';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Loader2, Plus, CalendarDays, ChevronDown, Lock, Unlock, Trash2, Printer, Users, X, Eye, PenLine, MoreVertical } from 'lucide-react';
 import { AssinaturaReuniaoPanel } from './ReunioesOperador';
 
 interface Reuniao { id: string; titulo: string; pauta: string | null; data: string; status: string; criado_em: string; criado_por: string | null; }
@@ -288,7 +289,7 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
 
       {/* Dialog modo teste */}
       <Dialog open={testeReuniao !== null} onOpenChange={(o) => { if (!o) setTesteReuniao(null); }}>
-        <DialogContent className="max-w-xl w-full flex flex-col p-0 gap-0 overflow-hidden max-h-[95vh]">
+        <DialogContent className="max-w-xl flex flex-col p-0 gap-0 overflow-hidden max-h-[95vh]">
           <div className="sticky top-0 z-10 bg-yellow-100 border-b border-yellow-300 text-yellow-800 px-4 py-2.5 text-sm font-medium flex items-center justify-between gap-3">
             <span>⚠ MODO TESTE — nada será salvo e a reunião não aparece para os operadores.</span>
             <Button size="sm" variant="ghost" className="shrink-0 text-yellow-800 hover:bg-yellow-200" onClick={() => setTesteReuniao(null)}>
@@ -319,7 +320,7 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
           }
         }}
       >
-        <DialogContent className="max-w-xl w-full flex flex-col p-0 gap-0 overflow-hidden max-h-[95vh]">
+        <DialogContent className="max-w-xl flex flex-col p-0 gap-0 overflow-hidden max-h-[95vh]">
           <div className="sticky top-0 z-10 bg-background border-b px-4 py-3 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="font-semibold truncate">{coletandoReuniao?.titulo}</p>
@@ -355,11 +356,12 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
           const lista = presencas[r.id] ?? [];
           return (
             <div key={r.id} className="rounded-xl border overflow-hidden">
+              {/* ── Linha do cabeçalho ── */}
               <div className="flex items-center gap-2 p-3">
                 <button onClick={() => abrir(r)} className="flex-1 min-w-0 text-left">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-semibold">{r.titulo}</span>
-                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                    <span className="font-semibold break-words min-w-0">{r.titulo}</span>
+                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
                       aberta ? 'bg-green-100 text-green-700'
                       : r.status === 'rascunho' ? 'bg-amber-100 text-amber-800'
                       : 'bg-gray-200 text-gray-600'}`}>
@@ -368,28 +370,79 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
                   </div>
                   <p className="text-xs text-muted-foreground">{new Date(r.data + 'T12:00:00').toLocaleDateString('pt-BR')}</p>
                 </button>
-                {r.status === 'rascunho' && (
-                  <Button size="sm" variant="ghost" onClick={() => editar(r)}>Editar</Button>
-                )}
-                {aberta && (
-                  <Button size="sm" variant="outline" className="gap-1.5 text-blue-600 border-blue-300 hover:bg-blue-50 dark:border-blue-700 dark:hover:bg-blue-950/20" onClick={() => setColetandoReuniao(r)}>
-                    <PenLine className="h-3.5 w-3.5" /> Coletar assinatura
+
+                {/* Desktop: todos os botões (ocultos em mobile) */}
+                <div className="hidden sm:flex items-center gap-2 shrink-0">
+                  {r.status === 'rascunho' && (
+                    <Button size="sm" variant="ghost" onClick={() => editar(r)}>Editar</Button>
+                  )}
+                  {aberta && (
+                    <Button size="sm" variant="outline" className="gap-1.5 text-blue-600 border-blue-300 hover:bg-blue-50 dark:border-blue-700 dark:hover:bg-blue-950/20" onClick={() => setColetandoReuniao(r)}>
+                      <PenLine className="h-3.5 w-3.5" /> Coletar assinatura
+                    </Button>
+                  )}
+                  <Button size="sm" variant="ghost" className="text-muted-foreground hover:text-foreground" onClick={() => setTesteReuniao(r)}>
+                    <Eye className="h-3.5 w-3.5 mr-1" /> Testar
                   </Button>
-                )}
-                <Button size="sm" variant="ghost" className="text-muted-foreground hover:text-foreground" onClick={() => setTesteReuniao(r)}>
-                  <Eye className="h-3.5 w-3.5 mr-1" /> Testar
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => toggleStatus(r)}>
-                  {aberta
-                    ? <><Lock className="h-3.5 w-3.5 mr-1" /> Fechar</>
-                    : r.status === 'rascunho'
-                    ? <><Unlock className="h-3.5 w-3.5 mr-1" /> Abrir p/ assinatura</>
-                    : <><Unlock className="h-3.5 w-3.5 mr-1" /> Reabrir</>}
-                </Button>
-                <Button size="sm" variant="ghost" className="text-muted-foreground hover:text-foreground" onClick={() => abrir(r)}>
+                  <Button size="sm" variant="outline" onClick={() => toggleStatus(r)}>
+                    {aberta
+                      ? <><Lock className="h-3.5 w-3.5 mr-1" /> Fechar</>
+                      : r.status === 'rascunho'
+                      ? <><Unlock className="h-3.5 w-3.5 mr-1" /> Abrir p/ assinatura</>
+                      : <><Unlock className="h-3.5 w-3.5 mr-1" /> Reabrir</>}
+                  </Button>
+                </div>
+
+                {/* Mobile: menu ⋮ (oculto em desktop) */}
+                <div className="sm:hidden shrink-0">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button size="sm" variant="ghost" className="h-8 w-8 p-0">
+                        <MoreVertical className="h-4 w-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      {r.status === 'rascunho' && (
+                        <DropdownMenuItem onClick={() => editar(r)}>Editar</DropdownMenuItem>
+                      )}
+                      <DropdownMenuItem onClick={() => setTesteReuniao(r)}>Testar</DropdownMenuItem>
+                      {r.status === 'rascunho' && (
+                        <DropdownMenuItem onClick={() => toggleStatus(r)}>Abrir para assinatura</DropdownMenuItem>
+                      )}
+                      {aberta && (
+                        <DropdownMenuItem onClick={() => toggleStatus(r)}>Fechar</DropdownMenuItem>
+                      )}
+                      {r.status === 'fechada' && (
+                        <DropdownMenuItem onClick={() => toggleStatus(r)}>Reabrir</DropdownMenuItem>
+                      )}
+                      <DropdownMenuItem onClick={() => gerarPautaPDF(r)}>Imprimir pauta</DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => gerarPDF(r)} disabled={r.status === 'rascunho'}>Imprimir ata</DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => excluir(r)} className="text-destructive focus:text-destructive">Excluir</DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+
+                {/* Chevron — sempre visível */}
+                <Button size="sm" variant="ghost" className="h-7 w-7 p-0 shrink-0" onClick={() => abrir(r)}>
                   <ChevronDown className={`h-4 w-4 transition-transform ${expandId === r.id ? 'rotate-180' : ''}`} />
                 </Button>
               </div>
+
+              {/* Mobile: ação principal abaixo do cabeçalho */}
+              {(r.status === 'rascunho' || aberta) && (
+                <div className="sm:hidden px-3 pb-3">
+                  {r.status === 'rascunho' && (
+                    <Button size="sm" variant="outline" className="w-full" onClick={() => toggleStatus(r)}>
+                      <Unlock className="h-3.5 w-3.5 mr-1.5" /> Abrir para assinatura
+                    </Button>
+                  )}
+                  {aberta && (
+                    <Button size="sm" variant="outline" className="w-full gap-1.5 text-blue-600 border-blue-300 hover:bg-blue-50 dark:border-blue-700 dark:hover:bg-blue-950/20" onClick={() => setColetandoReuniao(r)}>
+                      <PenLine className="h-3.5 w-3.5" /> Coletar assinatura
+                    </Button>
+                  )}
+                </div>
+              )}
 
               {expandId === r.id && (
                 <div className="border-t p-3 space-y-3 bg-muted/20">
@@ -401,7 +454,8 @@ export default function GestaoReunioes({ perfilNome }: { perfilNome: string }) {
                   )}
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <p className="text-sm font-semibold flex items-center gap-1.5"><Users className="h-4 w-4" /> Assinaturas ({lista.length})</p>
-                    <div className="flex gap-2">
+                    {/* Desktop: botões de impressão e exclusão; em mobile ficam no menu ⋮ */}
+                    <div className="hidden sm:flex gap-2">
                       <Button size="sm" variant="outline" onClick={() => gerarPautaPDF(r)}><Printer className="h-3.5 w-3.5 mr-1" /> Imprimir pauta</Button>
                       <Button size="sm" variant="outline" onClick={() => gerarPDF(r)} disabled={r.status === 'rascunho'} title={r.status === 'rascunho' ? 'Use Imprimir pauta enquanto a reunião estiver em rascunho' : undefined}><Printer className="h-3.5 w-3.5 mr-1" /> Imprimir ata</Button>
                       <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => excluir(r)}><Trash2 className="h-3.5 w-3.5 mr-1" /> Excluir</Button>
