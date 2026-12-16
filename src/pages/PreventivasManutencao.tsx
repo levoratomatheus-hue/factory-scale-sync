@@ -32,6 +32,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { periodicidadeEfetiva, somarPeriodicidade } from "@/lib/preventivaUtils";
+import { getStatusConfig, isEquipamentoOperacional } from "@/lib/equipamentoStatus";
 
 /* ─── Types ───────────────────────────────────────────────────────── */
 
@@ -545,7 +546,7 @@ export default function PreventivasManutencao({ isGestor = false, canExecutar = 
   const contadorPorTipo = useMemo(() => {
     const map: Record<string, number> = {};
     tiposAtivos.forEach((t) => {
-      map[t.id] = equipamentos.filter((e) => e.tipo_id === t.id && e.status === "ativo").length;
+      map[t.id] = equipamentos.filter((e) => e.tipo_id === t.id && isEquipamentoOperacional(e.status)).length;
     });
     return map;
   }, [tiposAtivos, equipamentos]);
@@ -553,7 +554,7 @@ export default function PreventivasManutencao({ isGestor = false, canExecutar = 
   const vencidasPorTipo = useMemo(() => {
     const map: Record<string, boolean> = {};
     tiposAtivos.forEach((t) => {
-      const equipsTipo = equipamentos.filter((e) => e.tipo_id === t.id && e.status === "ativo");
+      const equipsTipo = equipamentos.filter((e) => e.tipo_id === t.id && isEquipamentoOperacional(e.status));
       const tipoItens = (itensPorTipo[t.id] ?? []).filter((i) => i.ativo);
       let hasVencida = false;
       outer: for (const equip of equipsTipo) {
@@ -577,7 +578,7 @@ export default function PreventivasManutencao({ isGestor = false, canExecutar = 
   );
 
   const equipParaVincular = useMemo(
-    () => equipamentos.filter((e) => e.status === "ativo" && e.tipo_id !== abaAtiva),
+    () => equipamentos.filter((e) => isEquipamentoOperacional(e.status) && e.tipo_id !== abaAtiva),
     [equipamentos, abaAtiva],
   );
 
@@ -1098,7 +1099,8 @@ export default function PreventivasManutencao({ isGestor = false, canExecutar = 
   const equipDoFormManut = equipamentos.find((e) => e.id === formManut.equipamento_id);
 
   function renderEquipCard(equip: Equipamento, tipoId: string | null, showClassificar?: boolean) {
-    const inativo = equip.status !== "ativo";
+    const inativo = equip.status === "inativo";
+    const reserva = equip.status === "reserva";
     const planosEquip = planosPorEquip[equip.id] ?? [];
     const aberto = expandido[equip.id] ?? false;
 
@@ -1151,7 +1153,9 @@ export default function PreventivasManutencao({ isGestor = false, canExecutar = 
     const hasVencida = hasVencidaItem || resumo.vencidas > 0;
     const hasAvencer = hasAvencerItem || resumo.avencer > 0;
     const hasAnyPlan = planosEquip.length > 0 || hasAnyItemStatus;
-    const accent = hasVencida ? "border-l-red-500" : hasAvencer ? "border-l-amber-500" : hasAnyPlan ? "border-l-emerald-500" : "border-l-transparent";
+    const accent = reserva
+      ? getStatusConfig("reserva").borderL
+      : hasVencida ? "border-l-red-500" : hasAvencer ? "border-l-amber-500" : hasAnyPlan ? "border-l-emerald-500" : "border-l-transparent";
     // Summary: earliest upcoming item
     const nextItemEntry = itemStatusList
       .filter((x) => x.si.tipo !== "vencida" && x.st.proxima)
@@ -1176,6 +1180,7 @@ export default function PreventivasManutencao({ isGestor = false, canExecutar = 
             </div>
           </button>
           <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+            {reserva && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">Reserva disponível</span>}
             {resumo.vencidas > 0 && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">{resumo.vencidas} plan. venc.</span>}
             {resumo.avencer > 0 && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">{resumo.avencer} a vencer</span>}
             {hasVencidaItem && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300">Prev. vencida</span>}
@@ -1192,7 +1197,7 @@ export default function PreventivasManutencao({ isGestor = false, canExecutar = 
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem onClick={() => desvinularEquip(equip)}>Desvincular do tipo</DropdownMenuItem>
-                  {equip.status === "ativo" && <DropdownMenuItem onClick={() => desativarEquip(equip)} className="text-destructive">Desativar</DropdownMenuItem>}
+                  {isEquipamentoOperacional(equip.status) && <DropdownMenuItem onClick={() => desativarEquip(equip)} className="text-destructive">Desativar</DropdownMenuItem>}
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
@@ -1341,8 +1346,8 @@ export default function PreventivasManutencao({ isGestor = false, canExecutar = 
   }
 
   function renderTipoTab(tipo: PreventivaTipo) {
-    const _ativos = equipamentos.filter((e) => e.tipo_id === tipo.id && e.status === "ativo");
-    const _inativos = equipamentos.filter((e) => e.tipo_id === tipo.id && e.status !== "ativo");
+    const _ativos = equipamentos.filter((e) => e.tipo_id === tipo.id && isEquipamentoOperacional(e.status));
+    const _inativos = equipamentos.filter((e) => e.tipo_id === tipo.id && !isEquipamentoOperacional(e.status));
     const equipsTipo = [..._ativos, ..._inativos];
     const todosTipoItens = itensPorTipo[tipo.id] ?? [];
     const tipoItensLocal = todosTipoItens.filter((i) => mostrarItensInativos || i.ativo);

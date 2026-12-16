@@ -14,6 +14,7 @@ interface Equipamento {
   tag: string | null;
   linha: number | null;
   setor: string | null;
+  status: string;
 }
 
 interface AbrirOSProps {
@@ -76,8 +77,8 @@ export default function AbrirOS({ perfilNome, onSuccess }: AbrirOSProps) {
   const fetchEquipamentos = useCallback(async () => {
     const { data } = await (supabase as any)
       .from("equipamentos")
-      .select("id, nome, tag, linha, setor")
-      .eq("status", "ativo")
+      .select("id, nome, tag, linha, setor, status")
+      .in("status", ["ativo", "reserva"])
       .order("nome", { ascending: true });
     setEquipamentos(data ?? []);
     setLoadingEquip(false);
@@ -219,7 +220,7 @@ export default function AbrirOS({ perfilNome, onSuccess }: AbrirOSProps) {
                 <option value="">Selecione o equipamento...</option>
                 {equipamentosDoSetor.map((eq) => (
                   <option key={eq.id} value={eq.id}>
-                    {eq.nome}{eq.tag ? ` — ${eq.tag}` : ""}{eq.linha != null ? ` (L${eq.linha})` : ""}
+                    {eq.nome}{eq.tag ? ` — ${eq.tag}` : ""}{eq.linha != null ? ` (L${eq.linha})` : ""}{eq.status === "reserva" ? " [Reserva]" : ""}
                   </option>
                 ))}
               </select>

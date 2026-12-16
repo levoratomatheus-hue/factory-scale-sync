@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { toast } from "@/hooks/use-toast";
 import { Loader2, Plus, Pencil, Settings, ToggleLeft, ToggleRight, Trash2, Search } from "lucide-react";
+import { EQUIPAMENTO_STATUS, getStatusConfig } from "@/lib/equipamentoStatus";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   AlertDialog,
@@ -298,28 +299,33 @@ export default function CadastroEquipamentos() {
                 <td className="px-4 py-3">{eq.linha != null ? `L${eq.linha}` : "—"}</td>
                 <td className="px-4 py-3 text-muted-foreground">{eq.setor ?? "—"}</td>
                 <td className="px-4 py-3">
-                  <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold ${
-                    eq.status === "ativo" ? "bg-green-100 text-green-700" : "bg-muted text-muted-foreground"
-                  }`}>
-                    <span className={`h-1.5 w-1.5 rounded-full ${eq.status === "ativo" ? "bg-green-500" : "bg-gray-400"}`} />
-                    {eq.status === "ativo" ? "Ativo" : "Inativo"}
-                  </span>
+                  {(() => {
+                    const cfg = getStatusConfig(eq.status);
+                    return (
+                      <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold ${cfg.badge}`}>
+                        <span className={`h-1.5 w-1.5 rounded-full ${cfg.dot}`} />
+                        {cfg.label}
+                      </span>
+                    );
+                  })()}
                 </td>
                 <td className="px-4 py-3">
                   <div className="flex items-center gap-1">
                     <Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={() => openEdit(eq)}>
                       <Pencil className="h-3.5 w-3.5" />
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className={`h-7 w-7 p-0 ${eq.status === "ativo" ? "text-green-600" : "text-muted-foreground"}`}
-                      onClick={() => toggleStatus(eq)}
-                    >
-                      {eq.status === "ativo"
-                        ? <ToggleRight className="h-4 w-4" />
-                        : <ToggleLeft className="h-4 w-4" />}
-                    </Button>
+                    {eq.status !== "reserva" && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className={`h-7 w-7 p-0 ${eq.status === "ativo" ? "text-green-600" : "text-muted-foreground"}`}
+                        onClick={() => toggleStatus(eq)}
+                      >
+                        {eq.status === "ativo"
+                          ? <ToggleRight className="h-4 w-4" />
+                          : <ToggleLeft className="h-4 w-4" />}
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="ghost"
@@ -461,18 +467,18 @@ export default function CadastroEquipamentos() {
             </div>
             <div className="space-y-1.5">
               <label className="text-sm font-medium">Status</label>
-              <div className="flex gap-3">
-                {["ativo", "inativo"].map((s) => (
-                  <label key={s} className="flex items-center gap-2 cursor-pointer">
+              <div className="flex flex-wrap gap-3">
+                {EQUIPAMENTO_STATUS.map((s) => (
+                  <label key={s.value} className="flex items-center gap-2 cursor-pointer">
                     <input
                       type="radio"
                       name="status"
-                      value={s}
-                      checked={form.status === s}
-                      onChange={() => setForm((p) => ({ ...p, status: s }))}
+                      value={s.value}
+                      checked={form.status === s.value}
+                      onChange={() => setForm((p) => ({ ...p, status: s.value }))}
                       className="accent-primary"
                     />
-                    <span className="text-sm capitalize">{s === "ativo" ? "Ativo" : "Inativo"}</span>
+                    <span className="text-sm">{s.label}</span>
                   </label>
                 ))}
               </div>
