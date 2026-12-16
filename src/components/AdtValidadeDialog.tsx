@@ -13,62 +13,50 @@ import { Input } from "@/components/ui/input";
 interface AdtValidadeDialogProps {
   open: boolean;
   lote: string | number;
-  dataProdISO: string; // yyyy-mm-dd — usado como mínimo no input
-  onConfirm: (validade: string) => void; // retorna dd/mm/yyyy
+  onConfirm: (validade: string) => void; // retorna ex.: "24 meses"
   onCancel: () => void;
 }
 
-export function AdtValidadeDialog({
-  open,
-  lote,
-  dataProdISO,
-  onConfirm,
-  onCancel,
-}: AdtValidadeDialogProps) {
+export function AdtValidadeDialog({ open, lote, onConfirm, onCancel }: AdtValidadeDialogProps) {
   const lsKey = `adt_val_${lote}`;
-  const [validade, setValidade] = useState("");
+  const [meses, setMeses] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
     if (!open) return;
     let saved = "";
     try { saved = localStorage.getItem(lsKey) ?? ""; } catch { /* noop */ }
-    setValidade(saved);
+    setMeses(saved);
     setError("");
   }, [open, lsKey]);
 
   function handleConfirm() {
-    if (!validade) {
-      setError("Informe a data de validade.");
+    if (!meses.trim()) {
+      setError("Informe a quantidade de meses.");
       return;
     }
-    if (dataProdISO && validade < dataProdISO) {
-      setError("A validade deve ser igual ou posterior à data de fabricação.");
-      return;
-    }
-    try { localStorage.setItem(lsKey, validade); } catch { /* noop */ }
-    const [y, m, d] = validade.split("-");
-    onConfirm(`${d}/${m}/${y}`);
+    try { localStorage.setItem(lsKey, meses); } catch { /* noop */ }
+    onConfirm(`${meses.trim()} meses`);
   }
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onCancel(); }}>
       <DialogContent className="max-w-sm">
         <DialogHeader>
-          <DialogTitle>Produto ADT — data de validade</DialogTitle>
+          <DialogTitle>Produto ADT — validade</DialogTitle>
         </DialogHeader>
         <div className="space-y-3 py-2">
           <p className="text-sm text-muted-foreground">
-            Lote <strong>{lote}</strong> — informe a data de validade a imprimir na etiqueta.
+            Lote <strong>{lote}</strong> — informe a validade em meses.
           </p>
           <div className="space-y-1">
-            <Label htmlFor="adt-validade-input">Data de validade</Label>
+            <Label htmlFor="adt-validade-input">Validade (meses)</Label>
             <Input
               id="adt-validade-input"
-              type="date"
-              value={validade}
-              min={dataProdISO}
-              onChange={(e) => { setValidade(e.target.value); setError(""); }}
+              inputMode="numeric"
+              placeholder="Ex.: 24"
+              value={meses}
+              onChange={(e) => { setMeses(e.target.value.replace(/[^0-9]/g, "")); setError(""); }}
             />
             {error && <p className="text-xs text-destructive">{error}</p>}
           </div>

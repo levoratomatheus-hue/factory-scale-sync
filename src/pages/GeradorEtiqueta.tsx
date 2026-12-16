@@ -12,8 +12,6 @@ const MARCAS = ["Zan Collor", "Pigma", "Outra"];
 
 type AdtDialogState = {
   lote: string;
-  dataProdISO: string;
-  dataProdFmt: string;
 } | null;
 
 export default function GeradorEtiqueta() {
@@ -60,7 +58,7 @@ export default function GeradorEtiqueta() {
     if (!dataProd)          { toast({ title: "Informe a data de fabricação", variant: "destructive" }); return; }
 
     if (getClasse(produto.trim()) === "ADT") {
-      setAdtDialog({ lote: lote.trim(), dataProdISO: dataProd, dataProdFmt: dataFormatada });
+      setAdtDialog({ lote: lote.trim() });
       return;
     }
     const validadeStr = valMeses.trim() ? `${valMeses.trim()} meses` : undefined;
@@ -149,7 +147,6 @@ export default function GeradorEtiqueta() {
         <AdtValidadeDialog
           open={true}
           lote={adtDialog.lote}
-          dataProdISO={adtDialog.dataProdISO}
           onConfirm={(validade) => { setAdtDialog(null); doPrint(validade); }}
           onCancel={() => setAdtDialog(null)}
         />
