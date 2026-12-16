@@ -23,6 +23,7 @@ export default function GeradorEtiqueta() {
   const [lote,       setLote]       = useState("");
   const [quantidade, setQuantidade] = useState("");
   const [dataProd,   setDataProd]   = useState(hoje);
+  const [valMeses,   setValMeses]   = useState("24");
   const [marca,      setMarca]      = useState("Zan Collor");
   const [loading,    setLoading]    = useState(false);
   const [adtDialog,  setAdtDialog]  = useState<AdtDialogState>(null);
@@ -62,7 +63,8 @@ export default function GeradorEtiqueta() {
       setAdtDialog({ lote: lote.trim(), dataProdISO: dataProd, dataProdFmt: dataFormatada });
       return;
     }
-    await doPrint();
+    const validadeStr = valMeses.trim() ? `${valMeses.trim()} meses` : undefined;
+    await doPrint(validadeStr);
   }
 
   return (
@@ -123,6 +125,17 @@ export default function GeradorEtiqueta() {
             type="date"
             value={dataProd}
             onChange={(e) => setDataProd(e.target.value)}
+          />
+        </div>
+
+        <div className="space-y-1">
+          <Label htmlFor="valMeses">Validade (meses)</Label>
+          <Input
+            id="valMeses"
+            inputMode="numeric"
+            placeholder="Ex.: 24"
+            value={valMeses}
+            onChange={(e) => setValMeses(e.target.value.replace(/[^0-9]/g, ""))}
           />
         </div>
       </div>
